@@ -30,8 +30,10 @@ const LAYERS = {
   oldrail: ["Железные дороги", ["old-rail", "old-rail-edge"], true],
   oldland: ["Старые границы и страны", ["old-border", "old-country"], true],
 };
-const canEdit = new URLSearchParams(location.search).has("edit"); // черновик: потом права проверит сервер
-const DRAFT = "ew-map-draft";
+const API = "https://icy-hawk.hostedbyfps.com/map"; // бот: хранит карту и проверяет, кто админ
+const LOCAL = location.hostname === "localhost" && new URLSearchParams(location.search).has("edit"); // редактор для разработки, без сохранения
+const INIT = tg && tg.initData || "", DRAFT = "ew-map-draft2";
+let canEdit = LOCAL, BASE = null, rev = 0, dirty = false; // BASE - карта с сервера, от неё считаем свои правки
 let D, map, world, editing = false, tool = null, sel = null, vert = null, undo = [];
 
 // ---------- высоты и вода ----------
@@ -143,7 +145,7 @@ async function findWet() { // затопленные точки игрокам �
   if (run !== wetRun) return;
   wet = new Set(pts.filter((_, i) => res[i]).map(i => i.id)); render();
 }
-function fixData() { D.gone ||= {}; D.gone.road ||= []; D.gone.rail ||= []; D.cut ||= {}; } // черновики до кисти
+function fixData(m) { m.gone ||= {}; m.gone.road ||= []; m.gone.rail ||= []; m.cut ||= {}; return m; } // в исходной карте этого нет
 
 // ---------- данные на карту ----------
 const fc = features => ({ type: "FeatureCollection", features });
@@ -185,15 +187,62 @@ function render() {
   renderEdit();
 }
 function changed(water) {
-  localStorage.setItem(DRAFT, JSON.stringify(D)); render(); if (water) { redrawWater(); findWet(); }
+  setDirty(true); render(); if (water) { redrawWater(); findWet(); }
+}
+function setDirty(on) {
+  dirty = on; $("bSave").hidden = !on || !canEdit;
+  if (tg && tg.isVersionAtLeast("6.2")) on ? tg.enableClosingConfirmation() : tg.disableClosingConfirmation();
+  try { on ? localStorage.setItem(DRAFT, JSON.stringify({ rev, base: BASE, map: D })) : localStorage.removeItem(DRAFT); } catch { /* нет места - останется без черновика */ }
+}
+async function api(method, body) {
+  const r = await fetch(API, { method, headers: { ...(INIT && { "X-Init": INIT }), ...(body && { "Content-Type": "application/json" }) }, body, signal: AbortSignal.timeout(method === "GET" ? 8000 : 40000) });
+  return [r.status, await r.json()];
+}
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function mergeMaps(base, mine, theirs) { // что менял я - моё, остальное - с сервера
+  const keys = (b, m, t) => {
+    const out = {};
+    for (const k of new Set([...Object.keys(t), ...Object.keys(m)])) { const v = same(m[k], b[k]) ? t[k] : m[k]; if (v !== undefined) out[k] = v; }
+    return out;
+  };
+  const byId = l => Object.fromEntries(l.map(x => ["_" + x.id, x])), list = (b, m, t) => Object.values(keys(byId(b), byId(m), byId(t)));
+  return {
+    ...theirs, factions: keys(base.factions, mine.factions, theirs.factions), countries: keys(base.countries, mine.countries, theirs.countries),
+    cut: keys(base.cut, mine.cut, theirs.cut), gone: keys(base.gone, mine.gone, theirs.gone), items: list(base.items, mine.items, theirs.items),
+    water: { base: mine.water.base === base.water.base ? theirs.water.base : mine.water.base, spots: list(base.water.spots, mine.water.spots, theirs.water.spots) },
+  };
+}
+function adopt(r, m) { rev = r; BASE = JSON.parse(JSON.stringify(fixData(m))); }
+async function saveMap() {
+  const b = $("bSave"); if (b.disabled) return; b.disabled = true; hint("Сохраняю...");
+  try {
+    for (let i = 0; i < 4; i++) {
+      const sent = JSON.stringify(D), [code, j] = await api("POST", JSON.stringify({ rev, map: D }));
+      if (code === 409) { const next = mergeMaps(BASE, D, fixData(j.map)); adopt(j.rev, j.map); D = next; undo = []; $("bUndo").hidden = true; makeIcons(); changed(true); redrawWays(); if (editing) editSheet(); continue; }
+      if (code !== 200) return hint(j.error || "Не сохранилось, попробуй ещё раз");
+      adopt(j.rev, JSON.parse(sent)); setDirty(JSON.stringify(D) !== sent);
+      return hint("Сохранено. Карта обновилась у всех");
+    }
+    hint("Карту сейчас меняет кто-то ещё. Попробуй ещё раз");
+  } catch { hint("Бот не отвечает. Правки остались на этом устройстве, попробуй позже"); } finally { b.disabled = false; }
 }
 function remember() { undo.push(JSON.stringify(D)); if (undo.length > 40) undo.shift(); $("bUndo").hidden = !editing; }
 
 async function start() {
-  D = await (await fetch("data.json", { cache: "no-cache" })).json();
-  if (canEdit) { $("bEdit").hidden = false; try { D = JSON.parse(localStorage.getItem(DRAFT)) || D; } catch { /* битый черновик - берём исходную карту */ } }
-  fixData();
-  world = await (await fetch("https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-50m.json")).json();
+  const [live, stock, w] = await Promise.all([LOCAL ? null : api("GET").then(r => r[1]).catch(() => null), fetch("data.json", { cache: "no-cache" }).then(r => r.json()), loadWorld()]);
+  world = w; canEdit = LOCAL || !!(live && live.can);
+  adopt(live ? live.rev : 0, live && live.map || stock); D = JSON.parse(JSON.stringify(BASE));
+  if (canEdit) {
+    $("bEdit").hidden = false;
+    try { // несохранённое с прошлого раза; если карту с тех пор изменили - складываем
+      const d = JSON.parse(localStorage.getItem(DRAFT));
+      if (d) { D = d.rev === rev ? d.map : mergeMaps(d.base, d.map, BASE); setDirty(true); hint("Есть твои несохранённые правки. Нажми дискету, чтобы сохранить для всех"); }
+    } catch (e) { console.warn(e); localStorage.removeItem(DRAFT); }
+  } else if (!live) hint("Бот не отвечает, карта может быть старой");
+  await drawMap();
+}
+const loadWorld = async () => (await fetch("https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-50m.json")).json();
+async function drawMap() {
   maplibregl.addProtocol("land", r => paintTile(r.url)); maplibregl.addProtocol("water", r => paintTile(r.url));
   maplibregl.addProtocol("ways", (r, a) => wayTile(r.url, a.signal));
   const ru = ["coalesce", ["get", "name:ru"], ["get", "name:latin"], ["get", "name"]];
@@ -321,10 +370,10 @@ function editSheet() {
   close();
   const group = s => row(...Object.keys(KINDS).filter(k => KINDS[k][0] === s).map(k => bt(KINDS[k][1], () => newItem(k))));
   const head = t => el("h3", { textContent: t });
-  sheet(el("h2", { textContent: "Редактор" }), el("p", { className: "dim", textContent: "Черновик: правки видны только тебе, в этом браузере." }),
+  sheet(el("h2", { textContent: "Редактор" }), el("p", { className: "dim", textContent: LOCAL ? "Режим разработки, сохранения нет." : "Правки увидят все, когда нажмёшь дискету." }),
     row(bt("Кисть и ластик", brushSheet, "on")), head("Поставить точку"), group("point"), head("Провести линию"), group("line"), head("Обвести зону"), group("area"),
     head("Мир"), row(bt("Вода", waterSheet), bt("Страны фракций", countrySheet), bt("Фракции", factionSheet)),
-    head("Черновик"), row(bt("Скачать файл", saveFile), bt("Сбросить", resetSheet, "bad")));
+    head("Файл"), row(bt("Скачать карту", saveFile), bt("Сбросить мои правки", resetSheet, "bad")));
 }
 function newItem(t) {
   close(); tool = { mode: "new", t, shape: KINDS[t][0], g: [] };
@@ -475,11 +524,12 @@ function factionSheet() {
 }
 function saveFile() { el("a", { href: URL.createObjectURL(new Blob([JSON.stringify(D)], { type: "application/json" })), download: "data.json" }).click(); }
 function resetSheet() {
-  sheet(el("h2", { textContent: "Сбросить черновик?" }), el("p", { textContent: "Все твои правки в этом браузере пропадут, вернётся исходная карта." }),
-    row(bt("Назад", editSheet), bt("Сбросить", () => { localStorage.removeItem(DRAFT); location.reload(); }, "bad")));
+  sheet(el("h2", { textContent: "Сбросить правки?" }), el("p", { textContent: "Всё, что ты не сохранил, пропадёт. Вернётся карта, которую видят все." }),
+    row(bt("Назад", editSheet), bt("Сбросить", () => { setDirty(false); location.reload(); }, "bad")));
 }
 $("bLayers").onclick = () => { close(); layersSheet(); };
 $("bClose").onclick = close;
+$("bSave").onclick = saveMap;
 $("bEdit").onclick = () => { editing = !editing; $("bEdit").classList.toggle("on", editing); $("bUndo").hidden = !editing || !undo.length; editing ? editSheet() : close(); render(); };
 $("bUndo").onclick = () => { if (!undo.length) return; const b = tool && tool.mode === "brush"; D = JSON.parse(undo.pop()); makeIcons(); changed(true); redrawWays(); $("bUndo").hidden = !undo.length; b ? brushSheet() : editSheet(); };
 start().catch(e => { console.error(e); hint("Карта не загрузилась. Проверь интернет и открой ещё раз."); });
