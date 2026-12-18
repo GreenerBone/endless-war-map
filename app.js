@@ -163,6 +163,7 @@ function centre(g) { // середина самого большого куск�
   }
   return best;
 }
+let lands = []; // подписи территорий: по ним ищем земли фракции
 function render() {
   const terr = [], zone = [], line = [], point = [], name = [];
   for (const f in D.factions) {
@@ -172,18 +173,18 @@ function render() {
     if ((D.cut[f] || []).length) g = combine(MINUS, g, toPaths(D.cut[f]));
     if (!g.length) continue;
     terr.push(feat("MultiPolygon", g, { color: color(f) }));
-    name.push(feat("Point", centre(g), { name: D.factions[f].name }));
+    name.push(feat("Point", centre(g), { name: D.factions[f].name, f }));
   }
   for (const it of D.items) {
     const p = { id: it.id, t: it.t, name: it.name || "", color: color(it.f), icon: `${it.t}:${D.factions[it.f] ? it.f : ""}` };
     if (shapeOf(it) === "area") {
       (it.t === "terr" ? terr : zone).push(feat("MultiPolygon", it.g.map(q => q.map(r => [...r, r[0]])), p));
       const label = it.name || (D.factions[it.f] || {}).name, at = it.t === "terr" && label && centre(it.g);
-      if (at) name.push(feat("Point", at, { name: label }));
+      if (at) name.push(feat("Point", at, { name: label, f: it.f }));
     } else if (shapeOf(it) === "line") line.push(feat("LineString", it.g, p));
     else if (editing || !wet.has(it.id)) point.push(feat("Point", it.g, p));
   }
-  for (const [k, v] of Object.entries({ terr, zone, line, point, name })) map.getSource(k).setData(fc(v));
+  lands = name; for (const [k, v] of Object.entries({ terr, zone, line, point, name })) map.getSource(k).setData(fc(v));
   renderEdit();
 }
 function changed(water) {
@@ -364,6 +365,28 @@ function layersSheet() {
     key("#3a7a92", "Затопленная суша"), key("#1b425c", "Старые моря и озёра"));
 }
 
+// ---------- поиск ----------
+function bounds(it) {
+  const b = new maplibregl.LngLatBounds(); for (const r of rings(it)) for (const p of r) b.extend(p); return b;
+}
+function findSheet() {
+  const q = textInput("", () => {}), f = fSelect("*", () => fill()), list = el("div");
+  f.options[0].textContent = "Ничьё"; f.prepend(el("option", { value: "*", textContent: "Все фракции" })); f.value = "*";
+  const fill = () => {
+    const t = q.value.trim().toLowerCase().replaceAll("ё", "е");
+    const hit = D.items.filter(i => (f.value === "*" || (i.f || "") === f.value) && (editing || !wet.has(i.id))
+      && [i.name, i.note, KINDS[i.t][1], (D.factions[i.f] || {}).name].join(" ").toLowerCase().replaceAll("ё", "е").includes(t));
+    const own = Object.keys(D.factions).filter(k => (f.value === "*" || f.value === k) && D.factions[k].name.toLowerCase().replaceAll("ё", "е").includes(t))
+      .flatMap(k => lands.filter(x => x.properties.f === k).map(x => [k, x.geometry.coordinates]));
+    list.replaceChildren(...own.map(([k, at]) => el("button", { className: "key", onclick: () => { close(); map.flyTo({ center: at, zoom: 4 }); } }, el("span", { className: "sw", style: `background:${color(k)}` }), "Земли: " + D.factions[k].name)),
+      ...hit.filter(i => i.t !== "terr").slice(0, 100).map(i => el("button", { className: "key", onclick: () => { map.fitBounds(bounds(i), { maxZoom: 8, padding: 60 }); card(i); } },
+        el("span", { className: "sw", style: `background:${color(i.f)}` }), i.name || KINDS[i.t][1])));
+    if (!list.children.length) list.append(el("p", { className: "dim", textContent: "Ничего не нашлось" }));
+  };
+  q.placeholder = "База, завод, город, стена"; q.oninput = fill;
+  sheet(el("h2", { textContent: "Найти на карте" }), q, field("Чьё", f), list); fill();
+}
+
 // ---------- редактор ----------
 const uid = () => Math.random().toString(36).slice(2, 9);
 function editSheet() {
@@ -529,6 +552,7 @@ function resetSheet() {
 }
 $("bLayers").onclick = () => { close(); layersSheet(); };
 $("bClose").onclick = close;
+$("bFind").onclick = () => { close(); findSheet(); };
 $("bSave").onclick = saveMap;
 $("bEdit").onclick = () => { editing = !editing; $("bEdit").classList.toggle("on", editing); $("bUndo").hidden = !editing || !undo.length; editing ? editSheet() : close(); render(); };
 $("bUndo").onclick = () => { if (!undo.length) return; const b = tool && tool.mode === "brush"; D = JSON.parse(undo.pop()); makeIcons(); changed(true); redrawWays(); $("bUndo").hidden = !undo.length; b ? brushSheet() : editSheet(); };
