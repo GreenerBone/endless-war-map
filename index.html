@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Endless War - карта мира</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="map"></div>
+<div id="cursor" hidden></div>
+<header><b>Endless War</b><span>2054 год</span></header>
+<div id="side">
+  <button id="bLayers" aria-label="Слои и обозначения">☰</button>
+  <button id="bEdit" aria-label="Редактор" hidden>✎</button>
+  <button id="bUndo" aria-label="Отменить" hidden>↶</button>
+</div>
+<div id="hint" role="status" hidden></div>
+<section id="sheet" hidden><button id="bClose" aria-label="Закрыть">✕</button><div id="body"></div></section>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/clipper-lib@6.4.2/clipper.js"></script>
+<script src="app.js"></script>
+<script src="brush.js"></script>
+</body>
+</html>

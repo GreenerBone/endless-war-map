@@ -1,0 +1,485 @@
+"use strict";
+const $ = id => document.getElementById(id);
+const tg = window.Telegram && Telegram.WebApp;
+if (tg) { tg.ready(); tg.expand(); if (tg.isVersionAtLeast("7.7")) tg.disableVerticalSwipes(); }
+
+const KINDS = {
+  terr: ["area", "Территория фракции"], anarchy: ["area", "Анархия, руины"], rad: ["area", "Радиация"], mines: ["area", "Минное поле"],
+  wall: ["line", "Стена"], rail: ["line", "Железная дорога"], road: ["line", "Дорога"],
+  base: ["point", "База"], city: ["point", "Город"], factory: ["point", "Завод"], gun: ["point", "Гаусс-пушка"],
+  lab: ["point", "Лаборатория"], bunker: ["point", "Бункер"], port: ["point", "Порт"], danger: ["point", "Опасное место"],
+};
+// значки 24x24: белым на кружке цвета фракции
+const ICONS = {
+  base: "M6 3h2v18H6zM9 4h10l-3 4 3 4H9z",
+  city: "M3 21V10h6v11zM10 21V4h6v17zM17 21v-9h4v9z",
+  factory: "M3 21V11l5 3v-3l5 3V4h3v10l5-2v9z",
+  gun: "M11 2h2v4h-2zM11 18h2v4h-2zM2 11h4v2H2zM18 11h4v2h-4zM12 7a5 5 0 1 0 .01 0zM12 10a2 2 0 1 1-.01 0z",
+  lab: "M9 2h6v2h-1v5l6 11H4l6-11V4H9z",
+  bunker: "M2 19a10 10 0 0 1 20 0h-6v-5H8v5z",
+  port: "M11 8V7a3 3 0 1 1 2 0v1h4v2h-4v8c3 0 5-2 6-5h2c-1 5-4 8-9 8s-8-3-9-8h2c1 3 3 5 6 5v-8H7V8z",
+  danger: "M12 2a8 8 0 0 0-5 14v4h10v-4a8 8 0 0 0-5-14zM9 9a2 2 0 1 1-.01 0zM15 9a2 2 0 1 1-.01 0z",
+};
+const LAYERS = {
+  terr: ["Территории", ["terr-fill", "terr-line", "terr-name"], true],
+  zones: ["Анархия, радиация, мины", ["zone-fill", "zone-line"], true],
+  lines: ["Стены и новые дороги", ["wall", "wall-teeth", "rail", "rail-dash", "road"], true],
+  points: ["Базы, заводы, города", ["points"], true],
+  oldcity: ["Старые города", ["old-city"], true],
+  oldroad: ["Дороги", ["old-road", "old-road-edge"], true],
+  oldrail: ["Железные дороги", ["old-rail", "old-rail-edge"], true],
+  oldland: ["Старые границы и страны", ["old-border", "old-country"], true],
+};
+const canEdit = new URLSearchParams(location.search).has("edit"); // черновик: потом права проверит сервер
+const DRAFT = "ew-map-draft";
+let D, map, world, editing = false, tool = null, sel = null, vert = null, undo = [];
+
+// ---------- высоты и вода ----------
+const RAD = Math.PI / 180, heights = new Map();
+function getHeights(z, x, y) {
+  const k = `${z}/${x}/${y}`;
+  if (heights.has(k)) return heights.get(k);
+  const p = (async () => {
+    const r = await fetch(`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${k}.png`);
+    if (!r.ok) throw Error("высоты " + r.status);
+    const bmp = await createImageBitmap(await r.blob(), { colorSpaceConversion: "none", premultiplyAlpha: "none" });
+    const c = document.createElement("canvas"); c.width = c.height = 256;
+    const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(bmp, 0, 0);
+    const d = g.getImageData(0, 0, 256, 256).data, h = new Float32Array(65536);
+    for (let i = 0, j = 0; i < 65536; i++, j += 4) h[i] = d[j] * 256 + d[j + 1] + d[j + 2] / 256 - 32768;
+    return h;
+  })();
+  heights.set(k, p);
+  p.catch(() => heights.delete(k));
+  if (heights.size > 160) heights.delete(heights.keys().next().value);
+  return p;
+}
+function levelAt(lon, lat) { // уровень воды: общий + очаги; к краю очага плавно сходит на нет
+  let v = D.water.base;
+  const c = Math.cos(lat * RAD);
+  for (const s of D.water.spots) {
+    const a = Math.sin((lat - s.lat) * RAD / 2), b = Math.sin((lon - s.lon) * RAD / 2);
+    const km = 12742 * Math.asin(Math.min(1, Math.sqrt(a * a + c * Math.cos(s.lat * RAD) * b * b)));
+    const t = 2.5 * (1 - km / s.r);
+    if (t > 0) v += s.dh * (t >= 1 ? 1 : t * t * (3 - 2 * t));
+  }
+  return v;
+}
+const mix = (a, b, t) => a + (b - a) * t;
+async function paintTile(url) {
+  const m = url.match(/^(\w+):\/\/(\d+)\/(\d+)\/(\d+)/), kind = m[1], z = +m[2], x = +m[3], y = +m[4];
+  const h = await getHeights(z, x, y), img = new ImageData(256, 256), o = img.data, n = 2 ** z, G = 33;
+  const lats = Array.from({ length: G }, (_, i) => Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + i / (G - 1)) / n))) / RAD);
+  const lvl = new Float32Array(G * G);
+  if (kind === "water") for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) lvl[j * G + i] = levelAt((x + i / (G - 1)) / n * 360 - 180, lats[j]);
+  const cell = 156543 / n; // метров в пикселе у экватора
+  for (let py = 0, i = 0; py < 256; py++) {
+    const gy = py / 8, j0 = gy | 0, fy = gy - j0, lat = mix(lats[j0], lats[j0 + 1], fy);
+    for (let px = 0; px < 256; px++, i++) {
+      const e = h[i], k = i * 4;
+      const dx = h[px < 255 ? i + 1 : i] - h[px ? i - 1 : i], dy = h[py < 255 ? i + 256 : i] - h[py ? i - 256 : i];
+      const sh = Math.max(-1, Math.min(1, (dx + dy) / cell * (2 + z * .35)));
+      if (kind === "land") {
+        const t = Math.min(1, Math.max(0, e) / 2600), s = 1 + sh * .34;
+        const snow = Math.min(1, Math.max(0, (Math.abs(lat) - 50 + e / 450) / 18)) * .55;
+        o[k] = mix(mix(112, 150, t), 196, snow) * s;
+        o[k + 1] = mix(mix(113, 135, t), 203, snow) * s;
+        o[k + 2] = mix(mix(88, 112, t), 205, snow) * s;
+        o[k + 3] = 255;
+      } else {
+        const gx = px / 8, i0 = gx | 0, fx = gx - i0, q = j0 * G + i0;
+        const d = mix(mix(lvl[q], lvl[q + 1], fx), mix(lvl[q + G], lvl[q + G + 1], fx), fy) - e;
+        if (d <= 0) continue;
+        const t = Math.min(1, d / 260), sea = Math.min(1, Math.max(0, -e) / 3500), s = 1 + sh * (e > 0 ? .16 : .1);
+        o[k] = (e > 0 ? mix(58, 40, t) : mix(27, 14, sea)) * s; // затопленная суша светлее старого моря
+        o[k + 1] = (e > 0 ? mix(122, 92, t) : mix(66, 38, sea)) * s;
+        o[k + 2] = (e > 0 ? mix(146, 118, t) : mix(92, 58, sea)) * s;
+        o[k + 3] = Math.min(255, 150 + d * 60);
+      }
+    }
+  }
+  return { data: await createImageBitmap(img) };
+}
+let waterV = 0, waterT;
+function redrawWater() {
+  clearTimeout(waterT);
+  waterT = setTimeout(() => map.getSource("water").setTiles([`water://{z}/{x}/{y}?${++waterV}`]), 250);
+}
+
+// ---------- рисунки ----------
+function icon(name, size, draw) {
+  const c = document.createElement("canvas"); c.width = c.height = size;
+  const g = c.getContext("2d"); draw(g);
+  if (map.hasImage(name)) map.removeImage(name);
+  map.addImage(name, g.getImageData(0, 0, size, size), { pixelRatio: 2 });
+}
+const color = f => (D.factions[f] || {}).color || "#5d6b77";
+function makeIcons() {
+  const hatch = (name, col, w) => icon(name, 32, g => {
+    g.strokeStyle = col; g.lineWidth = w;
+    for (const s of [-32, 0, 32]) { g.beginPath(); g.moveTo(s - 4, 36); g.lineTo(s + 36, -4); g.stroke(); }
+  });
+  hatch("p-anarchy", "rgba(12,14,16,.75)", 9);
+  hatch("p-rad", "rgba(196,255,56,.6)", 4);
+  icon("p-mines", 32, g => { g.fillStyle = "rgba(255,120,60,.85)"; for (const p of [8, 24]) { g.beginPath(); g.arc(p, p, 4, 0, 7); g.fill(); } });
+  for (const k in ICONS) for (const f of ["", ...Object.keys(D.factions)]) icon(`${k}:${f}`, 60, g => {
+    g.beginPath(); g.arc(30, 30, 26, 0, 7); g.fillStyle = color(f); g.fill(); g.lineWidth = 4; g.strokeStyle = "#10181f"; g.stroke();
+    g.translate(13.2, 13.2); g.scale(1.4, 1.4);
+    const p = new Path2D(ICONS[k]);
+    g.strokeStyle = "rgba(16,24,31,.55)"; g.lineWidth = 1.2; g.stroke(p); g.fillStyle = "#fff"; g.fill(p, "evenodd");
+  });
+}
+
+// ---------- вода и объекты ----------
+let wet = new Set(), wetRun = 0;
+async function isWet([lon, lat]) {
+  const n = 256, x = ((lon + 180) / 360 % 1 + 1) % 1 * n, y = (.5 - Math.asinh(Math.tan(lat * RAD)) / 2 / Math.PI) * n; // плитка z8, около 300-600 м на пиксель
+  const h = await getHeights(8, x | 0, y | 0);
+  return h[((y % 1) * 256 | 0) * 256 + ((x % 1) * 256 | 0)] < levelAt(lon, lat);
+}
+async function findWet() { // затопленные точки игрокам не показываем, админ видит их в редакторе
+  const run = ++wetRun, pts = D.items.filter(i => shapeOf(i) === "point");
+  const res = await Promise.all(pts.map(i => isWet(i.g).catch(() => false)));
+  if (run !== wetRun) return;
+  wet = new Set(pts.filter((_, i) => res[i]).map(i => i.id)); render();
+}
+function fixData() { D.gone ||= {}; D.gone.road ||= []; D.gone.rail ||= []; D.cut ||= {}; } // черновики до кисти
+
+// ---------- данные на карту ----------
+const fc = features => ({ type: "FeatureCollection", features });
+const feat = (type, coordinates, properties) => ({ type: "Feature", properties, geometry: { type, coordinates } });
+const shapeOf = it => KINDS[it.t][0];
+function centre(g) { // середина самого большого куска - сюда подпись
+  let best = null, size = 0;
+  for (const p of g) {
+    let a = 0, x = 0, y = 0; const r = p[0];
+    for (let i = 0; i < r.length; i++) {
+      const [x1, y1] = r[i], [x2, y2] = r[(i + 1) % r.length], c = x1 * y2 - x2 * y1;
+      a += c; x += (x1 + x2) * c; y += (y1 + y2) * c;
+    }
+    if (Math.abs(a) > size) { size = Math.abs(a); best = [x / 3 / a, y / 3 / a]; }
+  }
+  return best;
+}
+function render() {
+  const terr = [], zone = [], line = [], point = [], name = [];
+  for (const f in D.factions) {
+    const own = world.objects.countries.geometries.filter(c => D.countries[c.id] === f);
+    if (!own.length) continue;
+    let g = topojson.merge(world, own).coordinates;
+    if ((D.cut[f] || []).length) g = combine(MINUS, g, toPaths(D.cut[f]));
+    if (!g.length) continue;
+    terr.push(feat("MultiPolygon", g, { color: color(f) }));
+    name.push(feat("Point", centre(g), { name: D.factions[f].name }));
+  }
+  for (const it of D.items) {
+    const p = { id: it.id, t: it.t, name: it.name || "", color: color(it.f), icon: `${it.t}:${D.factions[it.f] ? it.f : ""}` };
+    if (shapeOf(it) === "area") {
+      (it.t === "terr" ? terr : zone).push(feat("MultiPolygon", it.g.map(q => q.map(r => [...r, r[0]])), p));
+      const label = it.name || (D.factions[it.f] || {}).name, at = it.t === "terr" && label && centre(it.g);
+      if (at) name.push(feat("Point", at, { name: label }));
+    } else if (shapeOf(it) === "line") line.push(feat("LineString", it.g, p));
+    else if (editing || !wet.has(it.id)) point.push(feat("Point", it.g, p));
+  }
+  for (const [k, v] of Object.entries({ terr, zone, line, point, name })) map.getSource(k).setData(fc(v));
+  renderEdit();
+}
+function changed(water) {
+  localStorage.setItem(DRAFT, JSON.stringify(D)); render(); if (water) { redrawWater(); findWet(); }
+}
+function remember() { undo.push(JSON.stringify(D)); if (undo.length > 40) undo.shift(); $("bUndo").hidden = !editing; }
+
+async function start() {
+  D = await (await fetch("data.json", { cache: "no-cache" })).json();
+  if (canEdit) { $("bEdit").hidden = false; try { D = JSON.parse(localStorage.getItem(DRAFT)) || D; } catch { /* битый черновик - берём исходную карту */ } }
+  fixData();
+  world = await (await fetch("https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-50m.json")).json();
+  maplibregl.addProtocol("land", r => paintTile(r.url)); maplibregl.addProtocol("water", r => paintTile(r.url));
+  maplibregl.addProtocol("ways", (r, a) => wayTile(r.url, a.signal));
+  const ru = ["coalesce", ["get", "name:ru"], ["get", "name:latin"], ["get", "name"]];
+  const empty = () => ({ type: "geojson", data: fc([]) });
+  const raster = k => ({ type: "raster", tiles: [`${k}://{z}/{x}/{y}`], tileSize: 256, maxzoom: 11 });
+  const text = (size, extra) => ({ "text-font": ["Noto Sans Bold"], "text-size": size, "text-max-width": 8, ...extra });
+  const old = (id, type, layer, rest) => ({ id, type, source: "old", "source-layer": layer, ...rest });
+  const way = (id, layer, paint) => ({ id, type: "line", source: "ways", "source-layer": layer, layout: { "line-join": "round" }, paint });
+  const zoomed = (...s) => ["interpolate", ["linear"], ["zoom"], ...s];
+  map = window.map_ = new maplibregl.Map({
+    container: "map", center: [32, 54], zoom: 2.6, minZoom: 1.2, maxZoom: 14, maxPitch: 0, dragRotate: false, attributionControl: { compact: true },
+    style: {
+      version: 8, glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+      sources: {
+        land: { ...raster("land"), attribution: "Высоты: Mapzen, AWS Terrain Tiles" }, water: raster("water"),
+        old: { type: "vector", url: "https://tiles.openfreemap.org/planet" }, ways: { type: "vector", tiles: ["ways://{z}/{x}/{y}"], minzoom: 4, maxzoom: 14 },
+        terr: empty(), zone: empty(), line: empty(), point: empty(), name: empty(), edit: empty(),
+        countries: { type: "geojson", data: topojson.feature(world, world.objects.countries) },
+      },
+      layers: [
+        { id: "bg", type: "background", paint: { "background-color": "#0e2433" } },
+        { id: "land", type: "raster", source: "land", paint: { "raster-fade-duration": 0 } },
+        { id: "terr-fill", type: "fill", source: "terr", paint: { "fill-color": ["get", "color"], "fill-opacity": .5 } },
+        { id: "zone-fill", type: "fill", source: "zone", paint: { "fill-pattern": ["concat", "p-", ["get", "t"]] } },
+        { id: "country-hit", type: "fill", source: "countries", paint: { "fill-color": "#000", "fill-opacity": 0 } },
+        old("old-lake", "fill", "water", { filter: ["!=", ["get", "class"], "ocean"], paint: { "fill-color": "#1b425c" } }),
+        old("old-border", "line", "boundary", { filter: ["all", ["==", ["get", "admin_level"], 2], ["!=", ["get", "maritime"], 1]], paint: { "line-color": "#1a2026", "line-opacity": .55, "line-width": 1, "line-dasharray": [3, 2] } }),
+        { id: "zone-line", type: "line", source: "zone", paint: { "line-color": ["match", ["get", "t"], "rad", "#c4ff38", "mines", "#ff783c", "#101417"], "line-width": 1.2, "line-opacity": .8 } },
+        { id: "terr-line", type: "line", source: "terr", paint: { "line-color": ["get", "color"], "line-width": zoomed(2, 1.4, 8, 3.5) } },
+        way("old-road-edge", "road", { "line-color": "#23282c", "line-opacity": .6, "line-width": ["interpolate", ["linear"], ["zoom"], 4, ["case", ["get", "big"], 1.6, .8], 12, ["case", ["get", "big"], 6, 4]] }),
+        way("old-road", "road", { "line-color": ["case", ["get", "big"], "#f0cf86", "#d9cfb2"], "line-width": ["interpolate", ["linear"], ["zoom"], 4, ["case", ["get", "big"], .9, .4], 12, ["case", ["get", "big"], 4, 2.4]] }),
+        way("old-rail-edge", "rail", { "line-color": "#15191d", "line-width": zoomed(8, 2.2, 14, 5) }),
+        way("old-rail", "rail", { "line-color": "#e9ecee", "line-width": zoomed(8, 1, 14, 2.6), "line-dasharray": [4, 4] }),
+        way("ghost-road", "road_gone", { "line-color": "#ff5a4d", "line-opacity": .85, "line-width": zoomed(4, 1.2, 12, 3), "line-dasharray": [2, 1.5] }),
+        way("ghost-rail", "rail_gone", { "line-color": "#ff5a4d", "line-opacity": .85, "line-width": zoomed(8, 1.6, 14, 3.5), "line-dasharray": [2, 1.5] }),
+        { id: "road", type: "line", source: "line", filter: ["==", ["get", "t"], "road"], layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#ffd98a", "line-width": 3 } },
+        { id: "rail", type: "line", source: "line", filter: ["==", ["get", "t"], "rail"], paint: { "line-color": "#0f1418", "line-width": 5 } },
+        { id: "rail-dash", type: "line", source: "line", filter: ["==", ["get", "t"], "rail"], paint: { "line-color": "#f2f2f2", "line-width": 2.4, "line-dasharray": [3, 3] } },
+        { id: "wall", type: "line", source: "line", filter: ["==", ["get", "t"], "wall"], layout: { "line-join": "round" }, paint: { "line-color": "#10161b", "line-width": 7 } },
+        { id: "wall-teeth", type: "line", source: "line", filter: ["==", ["get", "t"], "wall"], paint: { "line-color": ["get", "color"], "line-width": 4.5, "line-dasharray": [1.4, .6] } },
+        { id: "water", type: "raster", source: "water", paint: { "raster-fade-duration": 0 } },
+        old("old-country", "symbol", "place", { filter: ["==", ["get", "class"], "country"], maxzoom: 6, layout: text(zoomed(2, 10, 5, 15), { "text-field": ru }), paint: { "text-color": "#d9d6c6", "text-opacity": .75, "text-halo-color": "#20262b", "text-halo-width": 1 } }),
+        old("old-city", "symbol", "place", { minzoom: 3.5, filter: ["match", ["get", "class"], ["city", "town"], true, false], layout: text(12, { "text-field": ru, "text-font": ["Noto Sans Regular"], "symbol-sort-key": ["get", "rank"], "text-padding": 10 }), paint: { "text-color": "#f3f1e6", "text-halo-color": "#20262b", "text-halo-width": 1.2 } }),
+        { id: "terr-name", type: "symbol", source: "name", maxzoom: 8, layout: text(zoomed(2, 12, 6, 20), { "text-field": ["get", "name"], "text-transform": "uppercase", "text-letter-spacing": .06 }), paint: { "text-color": "#fff", "text-halo-color": "#10161b", "text-halo-width": 1.8 } },
+        { id: "points", type: "symbol", source: "point", layout: { "icon-image": ["get", "icon"], "icon-size": zoomed(2, .6, 6, 1), "icon-allow-overlap": true, ...text(12, { "text-field": ["step", ["zoom"], "", 4, ["get", "name"]], "text-anchor": "top", "text-offset": [0, 1.3], "text-optional": true }) }, paint: { "text-color": "#fff", "text-halo-color": "#10161b", "text-halo-width": 1.6 } },
+        { id: "edit-line", type: "line", source: "edit", filter: ["all", ["==", ["geometry-type"], "LineString"], ["!", ["has", "k"]]], paint: { "line-color": "#fff", "line-width": 2, "line-dasharray": [2, 1.5] } },
+        { id: "edit-brush", type: "line", source: "edit", filter: ["all", ["==", ["geometry-type"], "LineString"], ["has", "k"]], layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": ["get", "c"], "line-opacity": .5, "line-width": ["get", "w"] } },
+        { id: "edit-dab", type: "circle", source: "edit", filter: ["all", ["==", ["geometry-type"], "Point"], ["has", "w"]], paint: { "circle-color": ["get", "c"], "circle-opacity": .5, "circle-radius": ["/", ["get", "w"], 2] } },
+        { id: "edit-mid", type: "circle", source: "edit", filter: ["==", ["get", "k"], "mid"], minzoom: 4, paint: { "circle-radius": 4, "circle-color": "#17212b", "circle-stroke-color": "#fff", "circle-stroke-width": 1.5 } },
+        { id: "edit-vert", type: "circle", source: "edit", filter: ["match", ["get", "k"], ["vert", "spot"], true, false], paint: { "circle-radius": ["case", ["get", "on"], 9, 6], "circle-color": ["case", ["get", "on"], "#e8b800", "#fff"], "circle-stroke-color": "#17212b", "circle-stroke-width": 2 } },
+      ],
+    },
+  });
+  map.touchZoomRotate.disableRotation();
+  map.on("error", e => console.warn(e.error && e.error.message));
+  map.on("load", () => { document.querySelector(".maplibregl-ctrl-attrib").classList.remove("maplibregl-compact-show"); makeIcons(); for (const k in LAYERS) showLayer(k); showGhosts(); render(); findWet(); });
+  map.on("click", onTap);
+  for (const ev of ["mousedown", "touchstart"]) map.on(ev, startDrag);
+}
+
+// ---------- нажатия ----------
+const box = p => [[p.x - 9, p.y - 9], [p.x + 9, p.y + 9]];
+const item = id => D.items.find(i => i.id === id);
+const spot = id => D.water.spots.find(s => s.id === id);
+const near = e => [+e.lngLat.lng.toFixed(3), +e.lngLat.lat.toFixed(3)];
+let dragged = false;
+function onTap(e) {
+  if (dragged) { dragged = false; return; }
+  const mode = tool && tool.mode;
+  if (mode === "new") return addTap(near(e));
+  if (mode === "country") {
+    const c = map.queryRenderedFeatures(e.point, { layers: ["country-hit"] })[0]; if (!c) return;
+    const id = String(c.id).padStart(3, "0"); remember();
+    if (D.countries[id] === tool.f) delete D.countries[id];
+    else if (tool.f) { // отдали целиком - прежние вырезы кистью внутри неё не в счёт
+      D.countries[id] = tool.f; const own = topojson.feature(world, world.objects.countries.geometries.find(g => g.id === c.id)).geometry;
+      if ((D.cut[tool.f] || []).length) D.cut[tool.f] = combine(MINUS, D.cut[tool.f], toPaths(own.type === "Polygon" ? [own.coordinates] : own.coordinates));
+    }
+    return changed();
+  }
+  if (mode === "water") {
+    const s = map.queryRenderedFeatures(box(e.point), { layers: ["edit-vert"] })[0];
+    return s ? spotForm(s.properties.id) : addSpot(near(e));
+  }
+  if (mode) return;
+  for (const layers of [["points"], ["wall", "rail", "road"], ["zone-fill", "terr-fill"]]) {
+    const hit = map.queryRenderedFeatures(layers[1] === "terr-fill" ? e.point : box(e.point), { layers }).find(x => x.properties.id);
+    if (hit) return editing ? itemForm(hit.properties.id) : card(item(hit.properties.id));
+  }
+  if (!editing) close();
+}
+
+// ---------- окно снизу ----------
+function el(tag, props = {}, ...kids) { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter(k => k != null)); return n; }
+function sheet(...kids) { $("body").replaceChildren(...kids.filter(k => k != null)); $("sheet").hidden = false; $("sheet").scrollTop = 0; }
+function hint(t) { $("hint").textContent = t || ""; $("hint").hidden = !t; }
+function close() {
+  $("sheet").hidden = true; tool = sel = vert = null; showGhosts(); for (const k of ["oldroad", "oldrail"]) showLayer(k);
+  hint(editing ? "Нажми на объект, чтобы изменить" : ""); renderEdit();
+}
+const bt = (t, f, cls) => el("button", { textContent: t, onclick: f, className: cls || "" });
+const row = (...k) => el("div", { className: "row" }, ...k);
+const key = (c, t) => el("div", { className: "key" }, el("span", { className: "sw", style: `background:${c}` }), t);
+function card(it) {
+  const f = D.factions[it.f];
+  sheet(el("h2", { textContent: it.name || (it.t === "terr" && f ? f.name : KINDS[it.t][1]) }),
+    el("p", { className: "dim", textContent: KINDS[it.t][1] + (f ? ", " + f.name : "") }), it.note ? el("p", { textContent: it.note }) : null);
+}
+function showLayer(k) { for (const i of LAYERS[k][1]) map.setLayoutProperty(i, "visibility", LAYERS[k][2] ? "visible" : "none"); }
+function layersSheet() {
+  sheet(el("h2", { textContent: "Слои" }),
+    ...Object.keys(LAYERS).map(k => {
+      const c = el("input", { type: "checkbox", checked: LAYERS[k][2] });
+      c.onchange = () => { LAYERS[k][2] = c.checked; showLayer(k); };
+      return el("label", { className: "chk" }, c, LAYERS[k][0]);
+    }),
+    el("h3", { textContent: "Фракции" }), ...Object.values(D.factions).map(f => key(f.color, f.name)),
+    el("h3", { textContent: "Зоны" }), key("#111519", "Анархия, руины"), key("#c4ff38", "Радиация"), key("#ff783c", "Минное поле"),
+    key("#3a7a92", "Затопленная суша"), key("#1b425c", "Старые моря и озёра"));
+}
+
+// ---------- редактор ----------
+const uid = () => Math.random().toString(36).slice(2, 9);
+function editSheet() {
+  close();
+  const group = s => row(...Object.keys(KINDS).filter(k => KINDS[k][0] === s).map(k => bt(KINDS[k][1], () => newItem(k))));
+  const head = t => el("h3", { textContent: t });
+  sheet(el("h2", { textContent: "Редактор" }), el("p", { className: "dim", textContent: "Черновик: правки видны только тебе, в этом браузере." }),
+    row(bt("Кисть и ластик", brushSheet, "on")), head("Поставить точку"), group("point"), head("Провести линию"), group("line"), head("Обвести зону"), group("area"),
+    head("Мир"), row(bt("Вода", waterSheet), bt("Страны фракций", countrySheet), bt("Фракции", factionSheet)),
+    head("Черновик"), row(bt("Скачать файл", saveFile), bt("Сбросить", resetSheet, "bad")));
+}
+function newItem(t) {
+  close(); tool = { mode: "new", t, shape: KINDS[t][0], g: [] };
+  hint(tool.shape === "point" ? "Нажми на карту, где поставить" : "Нажимай точки по очереди");
+}
+function addTap(at) {
+  if (tool.shape === "point") return finish(at);
+  tool.g.push(at); newSheet();
+}
+function newSheet() {
+  renderEdit();
+  const line = tool.shape === "line", n = tool.g.length;
+  if (!n) { $("sheet").hidden = true; return; }
+  sheet(el("h2", { textContent: `${KINDS[tool.t][1]}: точек ${n}` }), row(
+    n >= (line ? 2 : 3) ? bt("Готово", () => finish(line ? tool.g : [[tool.g]]), "on") : null,
+    bt("Убрать последнюю", () => { tool.g.pop(); newSheet(); }), bt("Отмена", editSheet)));
+}
+async function finish(g) {
+  if (tool.shape === "point" && await isWet(g).catch(() => false)) return hint("Здесь вода. Поставь на сушу");
+  if (!tool || tool.mode !== "new") return;
+  remember(); const it = { id: uid(), t: tool.t, name: "", f: "", note: "", g };
+  D.items.push(it); tool = null; changed(); itemForm(it.id);
+}
+const field = (label, input) => el("label", {}, label, input);
+function fSelect(val, set, must) {
+  const s = el("select", {}, must ? "" : el("option", { value: "", textContent: "Ничьё" }), ...Object.entries(D.factions).map(([k, f]) => el("option", { value: k, textContent: f.name })));
+  s.value = val || ""; s.onchange = () => set(s.value); return s;
+}
+function textInput(val, set, tag = "input", max = 80) {
+  const i = el(tag, { maxLength: max }); i.value = val || ""; if (tag === "input") i.type = "text"; else i.rows = 3;
+  i.onchange = () => set(i.value.trim()); return i;
+}
+function itemForm(id) {
+  const it = item(id), set = k => v => { remember(); it[k] = v; changed(); };
+  sel = id; tool = null; hint(""); renderEdit();
+  sheet(el("h2", { textContent: KINDS[it.t][1] }), field("Название", textInput(it.name, set("name"))), field("Чьё", fSelect(it.f, set("f"))),
+    field("Описание", textInput(it.note, set("note"), "textarea", 600)),
+    row(bt("Готово", editSheet, "on"), bt(shapeOf(it) === "point" ? "Переставить" : "Править точки", () => shapeMode(id)),
+      bt("Удалить", () => { remember(); D.items = D.items.filter(i => i.id !== id); changed(); editSheet(); }, "bad")));
+}
+function shapeMode(id) {
+  const point = shapeOf(item(id)) === "point";
+  sel = id; tool = { mode: "shape" }; vert = null;
+  hint(point ? "Перетащи точку" : "Тащи белые точки. Тёмные между ними добавляют новую");
+  sheet(row(bt("Готово", () => itemForm(id), "on"), point ? null : bt("Убрать жёлтую точку", dropVert, "bad"))); renderEdit();
+}
+function rings(it) { const s = shapeOf(it); return s === "area" ? it.g.flat() : s === "line" ? [it.g] : [[it.g]]; }
+function dropVert() {
+  if (!vert) return hint("Сначала нажми на белую точку");
+  const it = item(sel), r = rings(it)[vert[0]];
+  if (r.length <= (shapeOf(it) === "line" ? 2 : 3)) return hint("Меньше точек нельзя. Удали объект целиком");
+  remember(); r.splice(vert[1], 1); vert = null; changed();
+}
+function circle(s) { // круг очага воды на карте
+  const d = s.r / 6371, la0 = s.lat * RAD, out = [];
+  for (let a = 0; a <= 360; a += 6) {
+    const la = Math.asin(Math.sin(la0) * Math.cos(d) + Math.cos(la0) * Math.sin(d) * Math.cos(a * RAD));
+    out.push([s.lon + Math.atan2(Math.sin(a * RAD) * Math.sin(d) * Math.cos(la0), Math.cos(d) - Math.sin(la0) * Math.sin(la)) / RAD, la / RAD]);
+  }
+  return out;
+}
+function renderEdit() {
+  if (!map || !map.getSource("edit")) return;
+  const out = [], mode = tool && tool.mode;
+  if (mode === "new") {
+    if (tool.g.length > 1) out.push(feat("LineString", tool.shape === "area" ? [...tool.g, tool.g[0]] : tool.g, {}));
+    for (const p of tool.g) out.push(feat("Point", p, { k: "vert", on: false }));
+  } else if (mode === "shape" && item(sel)) {
+    const it = item(sel), area = shapeOf(it) === "area";
+    rings(it).forEach((r, a) => r.forEach((p, i) => {
+      out.push(feat("Point", p, { k: "vert", a, i, on: !!vert && vert[0] === a && vert[1] === i }));
+      const n = r[i + 1] || area && r[0];
+      if (n) out.push(feat("Point", [(p[0] + n[0]) / 2, (p[1] + n[1]) / 2], { k: "mid", a, i }));
+    }));
+  } else if (mode === "water") for (const s of D.water.spots) {
+    if (s.id === sel) out.push(feat("LineString", circle(s), {}));
+    out.push(feat("Point", [s.lon, s.lat], { k: "spot", id: s.id, on: s.id === sel }));
+  }
+  map.getSource("edit").setData(fc(out));
+}
+function startDrag(e) {
+  dragged = false;
+  const many = e.originalEvent.touches && e.originalEvent.touches.length > 1;
+  if (tool && tool.mode === "brush" && !brush.hand && !many && !e.originalEvent.button) return startStroke(e);
+  if (many || !tool || tool.mode !== "shape" && tool.mode !== "water") return;
+  const hits = map.queryRenderedFeatures(box(e.point), { layers: ["edit-vert", "edit-mid"] }), h = hits.find(x => x.properties.k !== "mid") || hits[0];
+  if (!h) return;
+  e.preventDefault();
+  const q = h.properties, s = q.k === "spot" && spot(q.id), it = !s && item(sel);
+  let moved = false;
+  const move = ev => {
+    const p = near(ev);
+    if (!moved) {
+      moved = true; remember();
+      if (q.k === "mid") rings(it)[q.a].splice(++q.i, 0, p);
+      if (!s) vert = [q.a, q.i];
+    }
+    if (s) [s.lon, s.lat] = p; else if (shapeOf(it) === "point") it.g = p; else rings(it)[q.a][q.i] = p;
+    renderEdit();
+  };
+  const [go, end] = e.type === "mousedown" ? ["mousemove", "mouseup"] : ["touchmove", "touchend"];
+  map.on(go, move);
+  map.once(end, async () => {
+    map.off(go, move);
+    if (moved && it && shapeOf(it) === "point" && await isWet(it.g).catch(() => false)) {
+      D = JSON.parse(undo.pop()); changed(); return hint("Там вода. Вернул на место");
+    }
+    if (moved) { dragged = true; changed(!!s); if (it) findWet(); setTimeout(() => dragged = false, 60); }
+    else if (q.k === "vert") { vert = [q.a, q.i]; renderEdit(); }
+  });
+}
+function range(label, val, min, max, step, unit, set) {
+  const out = el("b", { textContent: `${val} ${unit}` }), i = el("input", { type: "range", min, max, step });
+  i.value = val; let first = true;
+  i.oninput = () => { if (first) { remember(); first = false; } out.textContent = `${i.value} ${unit}`; set(+i.value); changed(true); };
+  i.onchange = () => first = true;
+  return el("label", {}, label + " ", out, i);
+}
+function waterSheet() {
+  tool = { mode: "water" }; sel = null; renderEdit(); hint("Нажми на карту, чтобы добавить свой уровень в этом месте");
+  sheet(el("h2", { textContent: "Вода" }), range("Уровень моря во всём мире: +", D.water.base, 0, 120, 1, "м", v => D.water.base = v),
+    el("p", { className: "dim", textContent: "Белые точки на карте: места, где воды больше или меньше, чем везде." }),
+    ...D.water.spots.map(s => el("button", { className: "key", onclick: () => { map.easeTo({ center: [s.lon, s.lat] }); spotForm(s.id); } }, `${s.name || "Без названия"}: ${s.dh > 0 ? "+" : ""}${s.dh} м`)),
+    bt("Назад", editSheet));
+}
+function addSpot([lon, lat]) { remember(); const s = { id: uid(), name: "", lon, lat, r: 300, dh: 50 }; D.water.spots.push(s); changed(true); spotForm(s.id); }
+function spotForm(id) {
+  const s = spot(id); sel = id; tool = { mode: "water" }; renderEdit(); hint("Точку можно перетащить");
+  sheet(el("h2", { textContent: "Вода в этом месте" }), field("Название", textInput(s.name, v => { remember(); s.name = v; changed(); })),
+    range("Радиус", s.r, 50, 3000, 10, "км", v => s.r = v), range("Выше или ниже общего уровня:", s.dh, -100, 3500, 5, "м", v => s.dh = v),
+    row(bt("Готово", waterSheet, "on"), bt("Удалить", () => { remember(); D.water.spots = D.water.spots.filter(x => x.id !== id); changed(true); waterSheet(); }, "bad")));
+}
+function countrySheet() {
+  tool = { mode: "country", f: Object.keys(D.factions)[0] }; hint("Нажми на страну: отдать фракции или забрать");
+  sheet(el("h2", { textContent: "Страны фракций" }), field("Кому отдаём", fSelect(tool.f, v => tool.f = v)),
+    el("p", { className: "dim", textContent: "Страна закрасится целиком. Если нужна только часть, обведи её через \"Территория фракции\"." }), bt("Назад", editSheet));
+}
+function factionSheet() {
+  tool = { mode: "none" }; hint("");
+  const redraw = () => { makeIcons(); changed(); };
+  const drop = (k, f) => sheet(el("h2", { textContent: `Удалить "${f.name}"?` }), el("p", { textContent: "Её земли и базы станут ничьими." }), row(bt("Назад", factionSheet), bt("Удалить", () => {
+    remember(); delete D.factions[k]; delete D.cut[k]; for (const c in D.countries) if (D.countries[c] === k) delete D.countries[c]; redraw(); factionSheet();
+  }, "bad")));
+  sheet(el("h2", { textContent: "Фракции" }), ...Object.entries(D.factions).map(([k, f]) => {
+    const c = el("input", { type: "color", value: f.color }); c.onchange = () => { remember(); f.color = c.value; redraw(); };
+    return el("div", { className: "key" }, c, textInput(f.name, v => { if (v) { remember(); f.name = v; redraw(); } }, "input", 40), bt("✕", () => drop(k, f), "bad"));
+  }), row(bt("Добавить", () => { remember(); D.factions[uid()] = { name: "Новая фракция", color: "#3bc9a8" }; redraw(); factionSheet(); }), bt("Назад", editSheet)));
+}
+function saveFile() { el("a", { href: URL.createObjectURL(new Blob([JSON.stringify(D)], { type: "application/json" })), download: "data.json" }).click(); }
+function resetSheet() {
+  sheet(el("h2", { textContent: "Сбросить черновик?" }), el("p", { textContent: "Все твои правки в этом браузере пропадут, вернётся исходная карта." }),
+    row(bt("Назад", editSheet), bt("Сбросить", () => { localStorage.removeItem(DRAFT); location.reload(); }, "bad")));
+}
+$("bLayers").onclick = () => { close(); layersSheet(); };
+$("bClose").onclick = close;
+$("bEdit").onclick = () => { editing = !editing; $("bEdit").classList.toggle("on", editing); $("bUndo").hidden = !editing || !undo.length; editing ? editSheet() : close(); render(); };
+$("bUndo").onclick = () => { if (!undo.length) return; const b = tool && tool.mode === "brush"; D = JSON.parse(undo.pop()); makeIcons(); changed(true); redrawWays(); $("bUndo").hidden = !undo.length; b ? brushSheet() : editSheet(); };
+start().catch(e => { console.error(e); hint("Карта не загрузилась. Проверь интернет и открой ещё раз."); });
