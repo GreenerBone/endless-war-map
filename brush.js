@@ -108,6 +108,7 @@ async function wayTile(url, signal) {
 function redrawWays() { map.getSource("ways").setTiles([`ways://{z}/{x}/{y}?${++wayV}`]); }
 
 // ---------- мазок ----------
+const ring = (x, y) => { const c = $("cursor").style; c.left = x + "px"; c.top = y + "px"; }; // кружок - область, которую закрасит кисть
 function paint(points) {
   const s = strokeShape(points, brush.px), k = brush.kind, was = JSON.stringify(D);
   try {
@@ -134,17 +135,18 @@ function paint(points) {
 function startStroke(e) {
   e.preventDefault();
   const pts = [[e.lngLat.lng, e.lngLat.lat]], mouse = e.type === "mousedown", [go, end] = mouse ? ["mousemove", "mouseup"] : ["touchmove", "touchend"];
-  const show = () => {
+  const show = ev => {
+    ring(ev.point.x, ev.point.y);
     const p = { k: "brush", w: brush.px * 2, c: brush.erase ? "#ffffff" : brush.kind === "terr" ? color(brush.f) : { anarchy: "#111519", rad: "#c4ff38", mines: "#ff783c" }[brush.kind] || "#ffd98a" };
     map.getSource("edit").setData(fc([pts.length > 1 ? feat("LineString", pts, p) : feat("Point", pts[0], p)]));
   };
   const stop = () => { map.off(go, move); map.off(end, done); map.off("touchcancel", stop); renderEdit(); };
   const move = ev => {
     if (ev.originalEvent.touches && ev.originalEvent.touches.length > 1) return stop(); // второй палец - двигаем карту, мазок не считаем
-    pts.push([ev.lngLat.lng, ev.lngLat.lat]); show();
+    pts.push([ev.lngLat.lng, ev.lngLat.lat]); show(ev);
   };
   const done = () => { stop(); dragged = true; setTimeout(() => dragged = false, 60); paint(pts); };
-  map.on(go, move); map.on(end, done); map.on("touchcancel", stop); show();
+  map.on(go, move); map.on(end, done); map.on("touchcancel", stop); show(e);
 }
 function showGhosts() { // фантомы стёртого видны, только пока в руке кисть дорог
   const on = tool && tool.mode === "brush" ? brush.kind : "";
@@ -159,7 +161,8 @@ function brushSheet() {
   const kind = el("select", {}, ...Object.entries(BRUSH).map(([k, t]) => el("option", { value: k, textContent: t })));
   kind.value = brush.kind; kind.onchange = again(() => { brush.kind = kind.value; brush.erase = isWay(kind.value); });
   const size = el("input", { type: "range", min: 4, max: 120, value: brush.px }), n = el("b", { textContent: brush.px });
-  size.oninput = () => { brush.px = +size.value; n.textContent = size.value; $("cursor").style.width = $("cursor").style.height = brush.px * 2 + "px"; }; size.oninput();
+  size.oninput = () => { brush.px = +size.value; n.textContent = size.value; $("cursor").style.width = $("cursor").style.height = brush.px * 2 + "px"; preview(); };
+  const preview = () => { const top = $("sheet").getBoundingClientRect().top; ring(innerWidth / 2, (top > 100 ? top : innerHeight) / 2); }; // пока палец на ползунке - кружок посреди карты
   const mode = (t, on, fn) => bt(t, again(fn), on ? "on" : "");
   sheet(el("h2", { textContent: "Кисть" }), row(
     mode(way ? "Вернуть" : "Рисовать", !brush.hand && !brush.erase, () => { brush.hand = brush.erase = false; }),
@@ -167,6 +170,7 @@ function brushSheet() {
     mode("Двигать карту", brush.hand, () => { brush.hand = true; })),
   field("Что", kind), brush.kind === "terr" && !brush.erase ? field("Чьё", fSelect(brush.f, v => brush.f = v, true)) : null,
   el("label", {}, "Размер ", n, size), bt("Назад", editSheet));
+  size.oninput();
   hint(brush.hand ? "Двигай карту. Потом выбери, чем рисовать" : way ? (brush.kind === "rail" ? "Красное стёрто. Ж/д видно, если приблизить карту" : "Красным показано стёртое") : "Одним пальцем рисуешь, двумя двигаешь карту");
 }
-addEventListener("pointermove", e => { if (e.pointerType === "mouse") { $("cursor").style.left = e.clientX + "px"; $("cursor").style.top = e.clientY + "px"; } });
+addEventListener("pointermove", e => { if (e.pointerType === "mouse" && e.target.closest("#map")) ring(e.clientX, e.clientY); });
