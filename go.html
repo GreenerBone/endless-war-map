@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Endless War</title>
+<style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#17212b;font:17px system-ui,sans-serif}
+a{color:#fff;background:#2f6ea5;padding:14px 22px;border-radius:10px;text-decoration:none}
+</style>
+</head>
+<body>
+<a id="go" href="#">Открыть список</a>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script>
+// Кнопка под полем ввода не умеет открывать ссылки Telegram, поэтому открывает эту страницу, а она - пост.
+const path = (location.hash.match(/^#((?:c\/\d+|\w{4,32})(?:\/\d+){1,2})(?:&|$)/) || [])[1], app = window.Telegram && Telegram.WebApp;
+const go = () => { if (!path) return; const url = "https://t.me/" + path;
+  try { app.openTelegramLink(url); setTimeout(() => app.close(), 300); } catch { location.href = url; } };
+document.getElementById("go").onclick = e => { e.preventDefault(); go(); };
+if (app) app.ready();
+if (path) go(); else document.getElementById("go").textContent = "Ссылка не найдена";
+</script>
+</body>
+</html>
