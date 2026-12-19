@@ -30,3 +30,4 @@ input[type=color]{width:44px;height:38px;padding:2px;background:var(--bg2);borde
 .maplibregl-ctrl-attrib{font-size:10px}
 [hidden]{display:none!important}
 @media(min-width:760px){#sheet{left:auto;right:68px;top:12px;bottom:auto;width:340px;max-height:calc(100% - 50px);border:1px solid var(--line);border-radius:14px}}
+.log{flex-direction:column;align-items:flex-start;gap:2px;padding:8px 0;border-bottom:1px solid var(--line)}

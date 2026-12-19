@@ -38,6 +38,52 @@ function cutLines(op, lines, mask) {
   c.Execute(op, tree, F.pftEvenOdd, F.pftEvenOdd);
   return C.Clipper.OpenPathsFromPolyTree(tree);
 }
+function chain(lines) { // в данных дорога нарезана на куски у каждого моста и съезда - склеиваем в длинные линии
+  const ends = new Map(), key = p => p.X + ":" + p.Y, used = new Set(), out = [];
+  const dir = (p, q) => { const d = Math.hypot(q.X - p.X, q.Y - p.Y) || 1; return [(q.X - p.X) / d, (q.Y - p.Y) / d]; };
+  for (const l of lines) for (const p of [l[0], l[l.length - 1]]) ends.has(key(p)) ? ends.get(key(p)).push(l) : ends.set(key(p), [l]);
+  const grow = c => {
+    for (;;) {
+      const e = c[c.length - 1], [x, y] = dir(c[c.length - 2], e); let best = null, top = .7; // круче 45 градусов - уже поворот на другую дорогу
+      for (const l of ends.get(key(e))) if (!used.has(l)) for (const r of [l, [...l].reverse()]) if (key(r[0]) === key(e)) {
+        const d = dir(r[0], r[1]), t = d[0] * x + d[1] * y; if (t > top) { top = t; best = [l, r]; }
+      }
+      if (!best) return c;
+      used.add(best[0]); c.push(...best[1].slice(1));
+    }
+  };
+  for (const l of lines) if (!used.has(l)) { used.add(l); out.push(grow(grow([...l]).reverse())); }
+  return out;
+}
+function thin(lines, gap) { // у вокзала двадцать путей рядом: идущие вдоль другой линии ближе gap не рисуем
+  const cells = new Map(), out = [], size = l => l.slice(1).reduce((s, p, i) => s + Math.hypot(p.X - l[i].X, p.Y - l[i].Y), 0);
+  chain(lines).map(l => [size(l), l]).sort((p, q) => q[0] - p[0]).forEach(([, l], n) => {
+    const seg = [];
+    for (let i = 1; i < l.length; i++) {
+      const p = l[i - 1], q = l[i], len = Math.hypot(q.X - p.X, q.Y - p.Y), k = Math.ceil(len / gap * 2);
+      for (let s = 0; s < k; s++) seg.push({ a: at(p, q, s / k), b: at(p, q, (s + 1) / k), m: at(p, q, (s + .5) / k), x: (q.X - p.X) / len, y: (q.Y - p.Y) / len, len: len / k });
+    }
+    for (const s of seg) {
+      const cx = Math.floor(s.m.X / gap), cy = Math.floor(s.m.Y / gap); s.cell = cx + ":" + cy; s.off = false;
+      for (let i = -1; i < 2 && !s.off; i++) for (let j = -1; j < 2 && !s.off; j++) s.off = (cells.get(cx + i + ":" + (cy + j)) || []).some(o => {
+        const dx = o.m.X - s.m.X, dy = o.m.Y - s.m.Y;
+        return o.n !== n && Math.abs(o.x * s.x + o.y * s.y) > .85 && Math.abs(dx * s.x + dy * s.y) < gap * .3 && Math.abs(dx * s.y - dy * s.x) < gap;
+      });
+    }
+    const runs = []; // короткие обрывки и короткие пропуски не нужны: линия остаётся целой
+    for (const s of seg) { const r = runs[runs.length - 1]; r && r.off === s.off ? (r.s.push(s), r.len += s.len) : runs.push({ off: s.off, s: [s], len: s.len }); }
+    if (runs.length > 1) for (const r of runs) if (r.len < gap * 2) r.off = !r.off;
+    let cur = null;
+    for (const r of runs) for (const s of r.s) {
+      if (r.off) { cur = null; continue; }
+      if (cur) cur.push(s.b); else out.push(cur = [s.a, s.b]);
+      s.n = n; cells.has(s.cell) ? cells.get(s.cell).push(s) : cells.set(s.cell, [s]);
+    }
+  });
+  return out;
+}
+const at = (p, q, t) => ({ X: Math.round(p.X + (q.X - p.X) * t), Y: Math.round(p.Y + (q.Y - p.Y) * t) });
+const GAP = { big: 9, small: 4, rail: 14 }; // в точках экрана
 async function wayTile(url, signal) {
   const [, z, x, y] = url.match(/(\d+)\/(\d+)\/(\d+)/).map(Number), T = await getRoadTools();
   const r = await fetch(T.url.replace("{z}", z).replace("{x}", x).replace("{y}", y), { signal });
@@ -45,13 +91,13 @@ async function wayTile(url, signal) {
   const src = new T.VectorTile(new T.Pbf(await r.arrayBuffer())).layers.transportation, got = { big: [], small: [], rail: [] };
   if (!src) return { data: new ArrayBuffer(0) };
   for (let i = 0; i < src.length; i++) {
-    const f = src.feature(i), k = f.properties.class, to = k === "rail" ? "rail" : BIG.has(k) ? "big" : SMALL.has(k) ? "small" : "";
+    const f = src.feature(i), k = f.properties.class, to = f.properties.service || f.properties.ramp ? "" : k === "rail" ? "rail" : BIG.has(k) ? "big" : SMALL.has(k) ? "small" : ""; // без запасных путей и съездов
     if (to && f.type === 2) for (const l of f.loadGeometry()) if (l.length > 1) got[to].push(l.map(p => ({ X: p.x, Y: p.y })));
   }
   const n = 2 ** z, tx = x / n * 360 - 180 < -169 ? x + n : x, E = src.extent, layers = {};
   const put = (layer, lines, big) => lines.length && (layers[layer] ||= { features: [] }).features.push({ type: 2, geometry: lines.map(l => l.map(p => [p.X, p.Y])), tags: { big } });
   for (const k in got) {
-    const way = k === "rail" ? "rail" : "road", lines = got[k];
+    const way = k === "rail" ? "rail" : "road", lines = thin(got[k], GAP[k] * E / 512);
     const mask = toPaths(D.gone[way]).map(p => p.map(q => ({ X: Math.round((q.X / WORLD * n - tx) * E), Y: Math.round((q.Y / WORLD * n - y) * E) })))
       .filter(p => p.some(q => q.X > -200) && p.some(q => q.X < E + 200) && p.some(q => q.Y > -200) && p.some(q => q.Y < E + 200));
     put(way, mask.length ? cutLines(MINUS, lines, mask) : lines, k === "big");

@@ -32,8 +32,10 @@ const LAYERS = {
 };
 const API = "https://icy-hawk.hostedbyfps.com/map"; // бот: хранит карту и проверяет, кто админ
 const LOCAL = location.hostname === "localhost" && new URLSearchParams(location.search).has("edit"); // редактор для разработки, без сохранения
-const INIT = tg && tg.initData || "", DRAFT = "ew-map-draft2";
+// подпись Telegram; у кнопки под полем ввода её нет, поэтому админам бот кладёт в адрес свой ключ
+const INIT = tg && tg.initData || (location.hash.match(/[#&?]k=(\d+\.\w+)/) || [])[1] || "", DRAFT = "ew-map-draft2", LAST = "ew-map-last";
 let canEdit = LOCAL, BASE = null, rev = 0, dirty = false; // BASE - карта с сервера, от неё считаем свои правки
+let began = null; // {at, map}: карта на момент, когда взялся править
 let D, map, world, editing = false, tool = null, sel = null, vert = null, undo = [];
 
 // ---------- высоты и вода ----------
@@ -193,10 +195,10 @@ function changed(water) {
 function setDirty(on) {
   dirty = on; $("bSave").hidden = !on || !canEdit;
   if (tg && tg.isVersionAtLeast("6.2")) on ? tg.enableClosingConfirmation() : tg.disableClosingConfirmation();
-  try { on ? localStorage.setItem(DRAFT, JSON.stringify({ rev, base: BASE, map: D })) : localStorage.removeItem(DRAFT); } catch { /* нет места - останется без черновика */ }
+  try { on ? localStorage.setItem(DRAFT, JSON.stringify({ rev, base: BASE, map: D, began })) : localStorage.removeItem(DRAFT); } catch { /* нет места - останется без черновика */ }
 }
-async function api(method, body) {
-  const r = await fetch(API, { method, headers: { ...(INIT && { "X-Init": INIT }), ...(body && { "Content-Type": "application/json" }) }, body, signal: AbortSignal.timeout(method === "GET" ? 8000 : 40000) });
+async function api(method, body, path = "") {
+  const r = await fetch(API + path, { method, headers: { ...(INIT && { "X-Init": INIT }), ...(body && { "Content-Type": "application/json" }) }, body, signal: AbortSignal.timeout(method === "GET" ? 8000 : 40000) });
   return [r.status, await r.json()];
 }
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -213,13 +215,18 @@ function mergeMaps(base, mine, theirs) { // что менял я - моё, ос�
     water: { base: mine.water.base === base.water.base ? theirs.water.base : mine.water.base, spots: list(base.water.spots, mine.water.spots, theirs.water.spots) },
   };
 }
-function adopt(r, m) { rev = r; BASE = JSON.parse(JSON.stringify(fixData(m))); }
+const clone = m => JSON.parse(JSON.stringify(m));
+function adopt(r, m) { rev = r; BASE = clone(fixData(m)); }
+function swap(next) { D = next; makeIcons(); changed(true); redrawWays(); setDirty(!same(D, BASE)); }
 async function saveMap() {
   const b = $("bSave"); if (b.disabled) return; b.disabled = true; hint("Сохраняю...");
   try {
     for (let i = 0; i < 4; i++) {
       const sent = JSON.stringify(D), [code, j] = await api("POST", JSON.stringify({ rev, map: D }));
-      if (code === 409) { const next = mergeMaps(BASE, D, fixData(j.map)); adopt(j.rev, j.map); D = next; undo = []; $("bUndo").hidden = true; makeIcons(); changed(true); redrawWays(); if (editing) editSheet(); continue; }
+      if (code === 409) {
+        const theirs = fixData(j.map), next = mergeMaps(BASE, D, theirs); if (began) began.map = mergeMaps(BASE, began.map, theirs);
+        adopt(j.rev, theirs); swap(next); undo = []; $("bUndo").hidden = true; if (editing) editSheet(); continue;
+      }
       if (code !== 200) return hint(j.error || "Не сохранилось, попробуй ещё раз");
       adopt(j.rev, JSON.parse(sent)); setDirty(JSON.stringify(D) !== sent);
       return hint("Сохранено. Карта обновилась у всех");
@@ -229,17 +236,30 @@ async function saveMap() {
 }
 function remember() { undo.push(JSON.stringify(D)); if (undo.length > 40) undo.shift(); $("bUndo").hidden = !editing; }
 
+const wait = ms => new Promise(r => setTimeout(r, ms));
+async function askBot() { // связь с хостингом бывает плохой: спрашиваем, пока не ответит
+  for (;; await wait(3000)) try { const [code, j] = await api("GET"); if (code === 200) return j; } catch { /* ещё раз */ }
+}
+function take(j, stock) {
+  canEdit = !!j.can; adopt(j.rev, j.map || stock); D = clone(BASE); $("bEdit").hidden = !canEdit; if (!canEdit) return;
+  try { // несохранённое с прошлого раза; если карту с тех пор изменили - складываем
+    const d = JSON.parse(localStorage.getItem(DRAFT)); if (!d) return;
+    const fit = m => d.rev === rev ? m : mergeMaps(d.base, m, BASE);
+    D = fit(d.map); began = d.began ? { at: d.began.at, map: fit(d.began.map) } : { at: 0, map: clone(BASE) };
+    setDirty(true); hint("Есть твои несохранённые правки. Нажми дискету, чтобы сохранить для всех");
+  } catch (e) { console.warn(e); localStorage.removeItem(DRAFT); }
+}
 async function start() {
-  const [live, stock, w] = await Promise.all([LOCAL ? null : api("GET").then(r => r[1]).catch(() => null), fetch("data.json", { cache: "no-cache" }).then(r => r.json()), loadWorld()]);
-  world = w; canEdit = LOCAL || !!(live && live.can);
-  adopt(live ? live.rev : 0, live && live.map || stock); D = JSON.parse(JSON.stringify(BASE));
-  if (canEdit) {
-    $("bEdit").hidden = false;
-    try { // несохранённое с прошлого раза; если карту с тех пор изменили - складываем
-      const d = JSON.parse(localStorage.getItem(DRAFT));
-      if (d) { D = d.rev === rev ? d.map : mergeMaps(d.base, d.map, BASE); setDirty(true); hint("Есть твои несохранённые правки. Нажми дискету, чтобы сохранить для всех"); }
-    } catch (e) { console.warn(e); localStorage.removeItem(DRAFT); }
-  } else if (!live) hint("Бот не отвечает, карта может быть старой");
+  const bot = LOCAL ? Promise.resolve({ rev: 0, can: true }) : askBot();
+  const [live, stock, w] = await Promise.all([Promise.race([bot, wait(4000)]), fetch("data.json", { cache: "no-cache" }).then(r => r.json()), loadWorld()]);
+  world = w;
+  const keep = j => { try { if (j.map) localStorage.setItem(LAST, JSON.stringify({ rev: j.rev, map: j.map })); } catch { /* нет места */ } };
+  if (live) { keep(live); take(live, stock); }
+  else { // бот молчит - показываем последнюю виденную карту, его ответ подставим, когда дойдёт
+    let last = null; try { last = JSON.parse(localStorage.getItem(LAST)); } catch { /* нет */ }
+    take(last || { rev: 0 }, stock); hint("Бот пока не отвечает, карта может быть старой. Пробую ещё...");
+    bot.then(j => { const show = () => { makeIcons(); render(); redrawWater(); findWet(); redrawWays(); }; hint(""); keep(j); take(j, stock); map.getSource("terr") ? show() : map.once("load", show); });
+  }
   await drawMap();
 }
 const loadWorld = async () => (await fetch("https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-50m.json")).json();
@@ -275,8 +295,8 @@ async function drawMap() {
         { id: "terr-line", type: "line", source: "terr", paint: { "line-color": ["get", "color"], "line-width": zoomed(2, 1.4, 8, 3.5) } },
         way("old-road-edge", "road", { "line-color": "#23282c", "line-opacity": .6, "line-width": ["interpolate", ["linear"], ["zoom"], 4, ["case", ["get", "big"], 1.6, .8], 12, ["case", ["get", "big"], 6, 4]] }),
         way("old-road", "road", { "line-color": ["case", ["get", "big"], "#f0cf86", "#d9cfb2"], "line-width": ["interpolate", ["linear"], ["zoom"], 4, ["case", ["get", "big"], .9, .4], 12, ["case", ["get", "big"], 4, 2.4]] }),
-        way("old-rail-edge", "rail", { "line-color": "#15191d", "line-width": zoomed(8, 2.2, 14, 5) }),
-        way("old-rail", "rail", { "line-color": "#e9ecee", "line-width": zoomed(8, 1, 14, 2.6), "line-dasharray": [4, 4] }),
+        way("old-rail-edge", "rail", { "line-color": "#15191d", "line-width": zoomed(8, 1.8, 14, 4) }),
+        way("old-rail", "rail", { "line-color": "#e9ecee", "line-width": zoomed(8, .9, 14, 2.2), "line-dasharray": [4, 4] }),
         way("ghost-road", "road_gone", { "line-color": "#ff5a4d", "line-opacity": .85, "line-width": zoomed(4, 1.2, 12, 3), "line-dasharray": [2, 1.5] }),
         way("ghost-rail", "rail_gone", { "line-color": "#ff5a4d", "line-opacity": .85, "line-width": zoomed(8, 1.6, 14, 3.5), "line-dasharray": [2, 1.5] }),
         { id: "road", type: "line", source: "line", filter: ["==", ["get", "t"], "road"], layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#ffd98a", "line-width": 3 } },
@@ -396,7 +416,7 @@ function editSheet() {
   sheet(el("h2", { textContent: "Редактор" }), el("p", { className: "dim", textContent: LOCAL ? "Режим разработки, сохранения нет." : "Правки увидят все, когда нажмёшь дискету." }),
     row(bt("Кисть и ластик", brushSheet, "on")), head("Поставить точку"), group("point"), head("Провести линию"), group("line"), head("Обвести зону"), group("area"),
     head("Мир"), row(bt("Вода", waterSheet), bt("Страны фракций", countrySheet), bt("Фракции", factionSheet)),
-    head("Файл"), row(bt("Скачать карту", saveFile), bt("Сбросить мои правки", resetSheet, "bad")));
+    head("Вернуть"), row(bt("Как было до правок", backSheet, "bad"), bt("История изменений", historySheet)), head("Файл"), row(bt("Скачать карту", saveFile)));
 }
 function newItem(t) {
   close(); tool = { mode: "new", t, shape: KINDS[t][0], g: [] };
@@ -546,14 +566,38 @@ function factionSheet() {
   }), row(bt("Добавить", () => { remember(); D.factions[uid()] = { name: "Новая фракция", color: "#3bc9a8" }; redraw(); factionSheet(); }), bt("Назад", editSheet)));
 }
 function saveFile() { el("a", { href: URL.createObjectURL(new Blob([JSON.stringify(D)], { type: "application/json" })), download: "data.json" }).click(); }
-function resetSheet() {
-  sheet(el("h2", { textContent: "Сбросить правки?" }), el("p", { textContent: "Всё, что ты не сохранил, пропадёт. Вернётся карта, которую видят все." }),
-    row(bt("Назад", editSheet), bt("Сбросить", () => { setDirty(false); location.reload(); }, "bad")));
+const when = ms => new Date(ms).toLocaleString("ru", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+function putBack(next) { // возврат - тоже правка: её можно отменить стрелкой, а всем она видна после дискеты
+  remember(); swap(next); editSheet(); hint(dirty ? "Готово. Нажми дискету, чтобы так стало у всех. Стрелка - отменить" : "Готово, всё как было");
+}
+function backSheet() {
+  if (!began || same(D, began.map)) return hint("Ты ещё ничего не менял");
+  sheet(el("h2", { textContent: "Вернуть как было?" }), el("p", { textContent: `Карта станет такой, какой была ${began.at ? "в момент, когда ты открыл редактор: " + when(began.at) : "до твоих правок"}. Всё, что ты сделал после, уберётся.` }),
+    row(bt("Назад", editSheet), bt("Вернуть", () => putBack(clone(began.map)), "bad")));
+}
+async function historySheet() {
+  close(); const top = el("h2", { textContent: "История изменений" }), say = t => sheet(top, el("p", { className: "dim", textContent: t }), bt("Назад", editSheet));
+  say("Загружаю...");
+  let code, j; try { [code, j] = await api("GET", null, "/history"); } catch { return say("Бот не отвечает, попробуй позже"); }
+  if (code !== 200) return say(j.error || "Не получилось, попробуй ещё раз");
+  if (!j.log.length) return say("Карту ещё никто не менял.");
+  sheet(top, el("p", { className: "dim", textContent: "Нажми на запись, чтобы увидеть всё и вернуть карту такой, какой она была после неё." }),
+    ...j.log.map(e => el("button", { className: "key log", onclick: () => versionSheet(e) }, el("b", { textContent: `${when(e.ts * 1000)} ${e.who}` }), el("span", { className: "dim", textContent: e.what.slice(0, 3).join(", ") + (e.what.length > 3 ? ` и ещё ${e.what.length - 3}` : "") }))),
+    bt("Назад", editSheet));
+}
+function versionSheet(e) {
+  const show = async () => {
+    hint("Загружаю..."); let code, j; try { [code, j] = await api("GET", null, "/old?rev=" + e.rev); } catch { return hint("Бот не отвечает, попробуй позже"); }
+    code === 200 ? putBack(fixData(j.map)) : hint(j.error || "Не получилось, попробуй ещё раз");
+  };
+  sheet(el("h2", { textContent: when(e.ts * 1000) }), el("p", { className: "dim", textContent: e.who }), ...e.what.map(t => el("p", { textContent: t })),
+    el("p", { className: "dim", textContent: e.rev === rev ? "Это карта, которую сейчас видят все." : e.has ? "" : "Сама карта этой версии уже не хранится." }),
+    row(bt("Назад", historySheet), e.has && e.rev !== rev ? bt("Показать и вернуть", show, "on") : null));
 }
 $("bLayers").onclick = () => { close(); layersSheet(); };
 $("bClose").onclick = close;
 $("bFind").onclick = () => { close(); findSheet(); };
 $("bSave").onclick = saveMap;
-$("bEdit").onclick = () => { editing = !editing; $("bEdit").classList.toggle("on", editing); $("bUndo").hidden = !editing || !undo.length; editing ? editSheet() : close(); render(); };
-$("bUndo").onclick = () => { if (!undo.length) return; const b = tool && tool.mode === "brush"; D = JSON.parse(undo.pop()); makeIcons(); changed(true); redrawWays(); $("bUndo").hidden = !undo.length; b ? brushSheet() : editSheet(); };
+$("bEdit").onclick = () => { editing = !editing; if (editing && !(began && dirty)) began = { at: Date.now(), map: clone(D) }; $("bEdit").classList.toggle("on", editing); $("bUndo").hidden = !editing || !undo.length; editing ? editSheet() : close(); render(); };
+$("bUndo").onclick = () => { if (!undo.length) return; const b = tool && tool.mode === "brush"; swap(JSON.parse(undo.pop())); $("bUndo").hidden = !undo.length; b ? brushSheet() : editSheet(); };
 start().catch(e => { console.error(e); hint("Карта не загрузилась. Проверь интернет и открой ещё раз."); });
