@@ -4,8 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Endless War - карта мира</title>
+<script>
+// Плохая связь: файл не загрузился - перезагружаем страницу (до 6 раз, готовое берётся из памяти браузера), данные просим ещё раз
+addEventListener("error", e => {
+  if (!e.target.tagName || e.target.src && e.target.src.includes("telegram.org")) return;
+  try { const n = +sessionStorage.getItem("ew-again") || 0; if (n < 6) { sessionStorage.setItem("ew-again", n + 1); setTimeout(() => location.reload(), 500); } } catch { /* хранилища нет - не зациклиться бы */ }
+}, true);
+{ const ask = window.fetch.bind(window);
+  window.fetch = async (u, o) => { for (let n = 0; ; n++) try { return await ask(u, o); } catch (e) { if (n > 6 || o && (o.method || o.signal)) throw e; await new Promise(r => setTimeout(r, Math.min(2000, 300 * 2 ** n))); } }; }
+</script>
 <link rel="stylesheet" href="lib/maplibre-gl.css">
-<link rel="stylesheet" href="style.css?3">
+<link rel="stylesheet" href="style.css?4">
 </head>
 <body>
 <div id="map"></div>
@@ -24,10 +33,10 @@
 <script src="lib/maplibre-gl.js"></script>
 <script src="lib/topojson-client.js"></script>
 <script src="lib/clipper.js"></script>
-<script src="nature.js?3"></script>
-<script src="danger.js?3"></script>
-<script src="app.js?3"></script>
-<script src="brush.js?3"></script>
-<script src="route.js?3"></script>
+<script src="nature.js?4"></script>
+<script src="danger.js?4"></script>
+<script src="app.js?4"></script>
+<script src="brush.js?4"></script>
+<script src="route.js?4"></script>
 </body>
 </html>

@@ -27,9 +27,10 @@ function strokeShape(points, px) {
 
 // ---------- старые дороги: из плитки вырезаем стёртое ----------
 let roadTools, wayV = 0;
+async function lib(u) { for (let n = 0; ; n++) try { return await import(u); } catch (e) { if (n > 5) throw e; await wait(300 * (n + 1)); } } // плохая связь: пробуем ещё
 function getRoadTools() {
-  return roadTools ||= Promise.all([import("./lib/mapbox-vector-tile-1-3-1.js"), import("./lib/pbf-3-3-0.js"), import("./lib/vt-pbf-3-1-3.js"),
-    fetch("https://tiles.openfreemap.org/planet").then(r => r.json())]).then(([a, b, c, t]) => ({ VectorTile: a.VectorTile, Pbf: b.default, vt: c, url: t.tiles[0] }));
+  return roadTools ||= Promise.all([lib("./lib/mapbox-vector-tile-1-3-1.js"), lib("./lib/pbf-3-3-0.js"), lib("./lib/vt-pbf-3-1-3.js"),
+    fetch("https://tiles.openfreemap.org/planet").then(r => r.json())]).then(([a, b, c, t]) => ({ VectorTile: a.VectorTile, Pbf: b.default, vt: c, url: t.tiles[0] })).catch(e => { roadTools = null; throw e; }); // в следующий раз попробуем снова
 }
 const BIG = new Set(["motorway", "trunk"]), SMALL = new Set(["primary", "secondary", "tertiary", "minor"]);
 function cutLines(op, lines, mask) {

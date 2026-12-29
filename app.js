@@ -353,7 +353,7 @@ async function drawMap() {
   });
   map.touchZoomRotate.disableRotation();
   map.on("error", e => console.warn(e.error && e.error.message));
-  map.on("load", () => { document.querySelector(".maplibregl-ctrl-attrib").classList.remove("maplibregl-compact-show"); makeIcons(); for (const k in LAYERS) showLayer(k); showGhosts(); render(); findWet(); openLink(); firstTime(); if (radMap) radPicture().then(r => map.getSource("rad").updateImage(r)); });
+  map.on("load", () => { document.querySelector(".maplibregl-ctrl-attrib").classList.remove("maplibregl-compact-show"); makeIcons(); for (const k in LAYERS) showLayer(k); showGhosts(); render(); findWet(); openLink(); firstTime(); try { sessionStorage.removeItem("ew-again"); } catch { /* нет хранилища */ } if (radMap) radPicture().then(r => map.getSource("rad").updateImage(r)); });
   map.on("moveend", names);
   map.on("click", onTap);
   for (const ev of ["mousedown", "touchstart"]) map.on(ev, startDrag);
