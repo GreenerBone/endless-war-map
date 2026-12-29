@@ -101,6 +101,7 @@ async function place(at, it, town) { // it - объект админов, town -
   const me = { at, name: it ? it.name || KINDS[it.t][1] : own ? own.name : "точка на карте" }, ask = ends.a && !ends.b;
   const b = (t, fn, on) => { const x = bt(t, fn, on ? "on" : ""); x.style.flex = 1; return x; };
   sheet(el("h2", { textContent: it ? it.name || (it.t === "terr" && f ? f.name : KINDS[it.t][1]) : own ? own.name : zone || "Точка на карте" }),
+    it && it.state ? info(square(STATES[it.state] || STATES["не решено"]), "Состояние", it.state) : null,
     it || own ? el("p", { className: "dim", textContent: it ? KINDS[it.t][1] + (D.factions[it.f] ? ", " + D.factions[it.f].name : "") : (RUINS[own.c] === "деревня" ? "Старая деревня" : "Старый город") + ", развалины" }) : null,
     f ? el("button", { className: "st", onclick: () => { close(); factionsView(fk); } }, ...owner.childNodes) : deep > 0 && !has("anarchy") ? null : owner,
     info("🌊", "Вода", deep === null ? "неизвестно" : deep > 500 ? "глубоко под водой" : deep > 0 ? `под водой, ${Math.round(deep)} м` : was.lake ? "озеро или река" : "суша"),
@@ -110,7 +111,7 @@ async function place(at, it, town) { // it - объект админов, town -
     next && next.km < 500 ? info("📍", "Ближайшее", `${next.i.name || KINDS[next.i.t][1]}, ${Math.round(next.km)} км`) : null,
     el("div", { className: "row", style: "margin-top:12px" }, b("🧭 Отсюда", () => setEnd("a", me), !ask), b("🏁 Сюда", () => setEnd("b", me), ask), b("🔗 Ссылка", () => share(at))),
     ends.a && ends.b ? el("div", { className: "row", style: "margin-top:8px" }, b("➕ Заехать сюда по пути", () => addVia(me), true)) : null,
-    it && it.note ? el("p", { style: "margin-top:12px", textContent: it.note }) : null,
+    it && it.note ? el("p", { style: "margin-top:12px", textContent: it.note }) : null, ...placeMore(at, it ? it.name : own ? own.name : ""),
     ...areas.filter(a => a.note || a.name).flatMap(a => [el("h3", { textContent: a.name || a.t === "terr" && D.factions[a.f] && D.factions[a.f].name || KINDS[a.t][1] }), a.note ? el("p", { textContent: a.note }) : null]));
   hint(wayHint()); lift(at);
 }

@@ -2,10 +2,15 @@
 // Опасности: сила радиации, мины, земли врага, закрытое небо. Что из этого на пути и что объезжать
 const go = { rad: 0, mines: false, foe: false, sky: false, side: "", ...(() => { try { return JSON.parse(localStorage.getItem("ew-way")); } catch { return {}; } })() }; // куда можно ехать и за кого
 go.rad = +go.rad || 0; // 0 - объезжать любую, 1 - через слабую можно, 2 - через любую, кроме смертельной
-const WAR = ["kar|trot", "beast|scand", "beast|toten", "toten|trot", "toten|veil"], ALLY = ["kar|scand", "kar|toten", "scand|toten", "beast|trot", "rapg|veil", "beast|veil"]; // shortcut: отношения из лора, заменить на отношения с карты, когда они там появятся (версия 9)
+const REL = { // отношения по лору: a - союз, w - вражда, m - напряжённо, пары нет - нейтралы. Админ меняет их в редакторе, тогда они лежат в самой карте
+  "kar|scand": ["a", "поставляют Карателям оружие"], "kar|toten": ["a", "поставляют Карателям оружие"], "scand|toten": ["a", "союз, но спорят из-за зверолюдов"], "beast|trot": ["a", "дружат"], "rapg|veil": ["a", "вместе ищут вакцину"], "beast|veil": ["a", "дружат"],
+  "kar|trot": ["w", "вторая гражданская война"], "beast|scand": ["w", "давние враги"], "beast|toten": ["w", "Totenjäger их истребляют"], "toten|trot": ["w", "Totenjäger вооружают Карателей"], "toten|veil": ["w", "Totenjäger взяли Бельгию, истребляют зверолюдов"],
+  "beast|kar": ["m", "мутаций не любят, но бывают исключения"], "beast|rapg": ["m", "иногда союзничают"], "scand|trot": ["m", "Союз вооружает Карателей"], "rapg|toten": ["m", "RAP-G ищут иммунных, Totenjäger их убивают"],
+};
+const isRel = (k, kind) => ((D.rel || REL)[pair(k)] || [])[0] === kind;
 const pair = k => [k, go.side].sort().join("|");
-const isFoe = k => !!go.side && !!k && k !== go.side && (k === "band" || go.side === "band" || WAR.includes(pair(k)));
-const isOurs = k => !k || k === go.side || !!go.side && ALLY.includes(pair(k)); // свои и союзники пропустят
+const isFoe = k => !!go.side && !!k && k !== go.side && (k === "band" || go.side === "band" || isRel(k, "w"));
+const isOurs = k => !k || k === go.side || !!go.side && isRel(k, "a"); // свои и союзники пропустят
 
 // ---------- сила радиации ----------
 const LEVELS = [["нет", ""], ["слабая", "жить можно, еду и воду проверять", "#d9d65a"], ["средняя", "маска от пыли, еда и вода привозные", "#f2a033"], ["сильная", "только в защите, не ночевать", "#e5482d"], ["смертельная", "развалины станций, не подходить", "#951b62"]];

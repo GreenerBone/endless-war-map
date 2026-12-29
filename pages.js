@@ -1,0 +1,272 @@
+"use strict";
+// Приложение рядом с картой: Соролы, Мир, Я. Все данные о людях даёт бот и сам решает, кому что видно. Сюда их не класть: файл публичный.
+const APP = API.replace(/map$/, "app"), SEEN = "ew-app";
+let A = null, appAt = 0; // ответ бота: кто открыл, персонажи, соролы, метки
+let stack = [], tab = "map", fromMap = false; // открытые страницы: верхняя видна, "Назад" её снимает
+const NAV = { // значки 24x24, линиями
+  map: ["Карта", "M9 4 3 6.5v13L9 17l6 3 6-2.500v-13L15 7zM9 4v13M15 7v13"], sorol: ["Соролы", "M4 4h12v9H8l-4 3.500zM16 8h4v12l-3.5-3H10v-4"],
+  chars: ["Персонажи", "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20c0-4 3-6 6.5-6s6.5 2 6.5 6M16 4.500a3.5 3.5 0 0 1 0 6.500M18 14.500c2 .8 3.5 2.7 3.5 5.5"],
+  world: ["Мир", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18"], me: ["Я", "M12 11.500a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 21c0-4.5 3.5-7 7.5-7s7.5 2.5 7.5 7"],
+  join: ["Вступить", "M14 4h5v16h-5M4 12h11M11 8l4 4-4 4"],
+};
+const mine = () => A.open === "my";
+const TABS = () => A && !mine() ? ["map", "chars", "world", "join"] : ["map", "sorol", "world", "me"];
+
+// ---------- связь ----------
+async function ask(path, body, type = "application/json") {
+  const r = await fetch(APP + path, { method: body ? "POST" : "GET", headers: { ...INIT && { "X-Init": INIT }, ...body && { "Content-Type": type } }, body, signal: AbortSignal.timeout(body ? 90000 : 15000) });
+  return [r.status, await r.json()];
+}
+let loading = null;
+const loadApp = () => loading ||= (async () => {
+  for (let n = 0; n < 4; n++) {
+    if (n) await wait(1500 * n);
+    try { const [code, j] = await ask(""); if (code !== 200) continue; A = j.open === "off" ? null : j; appAt = Date.now(); try { A ? localStorage.setItem(SEEN, "1") : localStorage.removeItem(SEEN); } catch { /* нет хранилища */ } return true; } catch { /* ещё раз */ }
+  }
+  return false;
+})().finally(() => { loading = null; });
+let sayT;
+function say(t, ms = 4500) { $("toast").textContent = t; $("toast").hidden = !t; clearTimeout(sayT); sayT = setTimeout(() => { $("toast").hidden = true; }, ms); }
+async function act(q, b, lost = "Бот не отвечает. Проверь интернет и попробуй ещё раз") { // просьба боту; true - сделано
+  if (b) { if (b.disabled) return false; b.disabled = true; }
+  try {
+    const [code, j] = await ask("", JSON.stringify(q)); if (code !== 200) { say(j.error || "Не получилось. Попробуй ещё раз", 7000); return false; }
+    say(j.say); await loadApp(); drawWho(); return true;
+  } catch { say(lost, 7000); return false; } finally { if (b) b.disabled = false; }
+}
+
+// ---------- страницы ----------
+function drawNav() {
+  document.body.classList.add("app"); $("nav").hidden = false; $("bWeather").hidden = false;
+  $("nav").replaceChildren(...TABS().map(k => {
+    const b = el("button", { onclick: () => openTab(k) }, svg(NAV[k][1]), el("span", { textContent: NAV[k][0] })); if (k === (fromMap ? "map" : tab)) b.setAttribute("aria-current", "page"); return b;
+  }));
+}
+function svg(d, size = 24) {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", width: size, height: size, fill: "none", stroke: "currentColor", "stroke-width": 1.8, "stroke-linejoin": "round", "stroke-linecap": "round", "aria-hidden": "true" })) s.setAttribute(k, v);
+  p.setAttribute("d", d); s.append(p); return s;
+}
+const ROOTS = { sorol: () => sorolView(), chars: () => charsView(), world: () => worldView(), me: () => meView(), join: () => joinView() };
+function openTab(k) {
+  fromMap = false; stack = k === "map" ? [] : [{ view: ROOTS[k], y: 0 }]; tab = k; drawNav(); redraw();
+  if (k !== "map" && A && Date.now() - appAt > 60000) { const top = stack[0]; loadApp().then(ok => { if (ok && stack.length === 1 && stack[0] === top) redraw(); }); }
+}
+function push(view) { if (tab !== "map") stack[stack.length - 1].y = $("page").scrollTop; else if (stack.length) tab = stack.tab; else { tab = TABS()[3]; fromMap = true; } stack.push({ view, y: 0 }); drawNav(); redraw(); }
+function back() {
+  if (!$("viewer").hidden) return closeViewer();
+  if (tab === "map") { if (!$("sheet").hidden) return $("bClose").click(); if (stack.length) { tab = stack.tab || "me"; drawNav(); return redraw(); } return; }
+  if (stack.length > 1) { stack.pop(); redraw(); } else openTab("map");
+}
+function toMap(fn) { if (stack.length) { stack[stack.length - 1].y = $("page").scrollTop; stack.tab = tab; } tab = "map"; drawNav(); redraw(); close(); if (fn) fn(); }
+function redraw() {
+  const top = tab !== "map" && stack[stack.length - 1]; $("page").hidden = !top; $("foot").hidden = true; backButton(); if (!top) { $("page").replaceChildren(); return; }
+  if (!A) { $("page").replaceChildren(el("p", { className: "dim", textContent: "Загружаю..." })); loadApp().then(ok => { if (ok) { drawNav(); redraw(); drawWho(); } else if (tab !== "map") $("page").replaceChildren(el("h1", { textContent: "Бот не отвечает" }), el("p", { textContent: "Проверь интернет. Карта пока работает и без него." }), bt("Попробовать ещё раз", redraw, "on")); }); return; }
+  const { title, body, foot, hero } = top.view(), up = stack.length > 1 || fromMap ? el("button", { className: "up", onclick: back }, svg("M15 5l-7 7 7 7", 22)) : null; if (up) up.setAttribute("aria-label", "Назад");
+  $("page").replaceChildren(...hero ? [hero, up].filter(Boolean) : [], ...title ? [el("h1", {}, hero ? null : up, el("span", { textContent: title }))] : [], ...body.flat().filter(Boolean));
+  $("page").classList.toggle("hero", !!hero); $("foot").replaceChildren(...foot || []); $("foot").hidden = !foot; $("page").scrollTop = top.y;
+}
+function backButton() { if (!tg || !tg.BackButton || !tg.isVersionAtLeast("6.1")) return; const on = !!A && (tab !== "map" || !$("sheet").hidden && !editing || stack.length > 0); on ? tg.BackButton.show() : tg.BackButton.hide(); }
+const reload = async () => { await loadApp(); redraw(); };
+const outside = url => { if (tg && tg.openTelegramLink && url.startsWith("https://t.me/")) tg.openTelegramLink(url); else window.open(url, "_blank", "noopener"); };
+const toBot = what => outside(`https://t.me/${A.bot}?start=${what}`);
+
+// ---------- части страниц ----------
+const plural = (n, one, few, many) => { const k = n % 100, d = k % 10; return k > 10 && k < 20 ? many : d === 1 ? one : d > 1 && d < 5 ? few : many; };
+const ALIAS = { trot: /троцк/, kar: /карател/, scand: /скандин/, toten: /totenj|тотен/, veil: /veill|вейл|страж/, rapg: /rap.?g|рап|сша/, beast: /зверолюд/, angels: /ангел/, band: /бандит/ };
+const low = s => (s || "").toLowerCase().replaceAll("ё", "е");
+function facKey(name) { // в боте фракция записана словом, на карте - ключом
+  const n = low(name); if (!n) return ""; const same_ = Object.keys(D.factions).find(k => low(D.factions[k].name) === n); return same_ || Object.keys(ALIAS).find(k => D.factions[k] && ALIAS[k].test(n)) || "";
+}
+const facColor = name => color(facKey(name));
+const picUrl = (x, small) => `${APP}/pic?${new URLSearchParams({ t: x.t, i: x.i, v: x.v, ...small && { s: 1 } })}`;
+function ava(c, big) { // буква на цвете фракции, поверх - фото, если оно есть
+  const box = el("span", { className: "ava" + (big ? " big" : ""), style: `background:${facColor(c.f)}` }, [...(c.name || "?")][0].toUpperCase());
+  if (c.ava) { const i = el("img", { loading: "lazy", decoding: "async", alt: "" }); i.onerror = () => i.remove(); i.src = picUrl(c.ava, true); box.append(i); }
+  return box;
+}
+const kindOf = c => [c.race, c.animal].filter(Boolean).join(", ");
+const charBy = id => A.chars.find(c => c.id === id);
+const myChars = () => (A.mine || []).map(charBy).filter(Boolean);
+const spotOf = id => (A.where || {})[id];
+const seeks = id => (A.sorol || []).find(r => r.char === id);
+function line(left, title, sub, right, fn) { // строка списка
+  const n = el(fn ? "button" : "div", { className: "line" }, left, el("span", { className: "t" }, el("b", { textContent: title }), sub ? el("em", { textContent: sub }) : null), right || null); if (fn) n.onclick = fn; return n;
+}
+const more = () => el("i", { className: "more", textContent: "›" }), tagged = t => el("span", { className: "tag", textContent: t });
+const charLine = (c, sub, right) => line(ava(c), c.name, sub || [kindOf(c), c.f].filter(Boolean).join(", "), right || (seeks(c.id) ? tagged("ищет сорола") : more()), () => push(charView(c.id)));
+const h3 = t => el("h3", { textContent: t }), dim = t => el("p", { className: "dim", textContent: t }), note = t => el("p", { className: "note", textContent: t });
+const stats = (...l) => el("div", { className: "stats" }, ...l.map(([n, t, bad]) => el("div", {}, el("b", { textContent: n, className: bad ? "bad" : "" }), el("span", { textContent: t }))));
+function segs(names, now, fn) { return el("div", { className: "segs" }, ...names.map(([k, t]) => { const b = bt(t, () => fn(k)); b.setAttribute("aria-pressed", k === now); return b; })); }
+function chipSelect(name, all, options, now, set) {
+  const s = el("select", { className: "chip" + (now ? " on" : ""), onchange: () => set(s.value) }, el("option", { value: "", textContent: all }), ...options.map(o => el("option", { value: o, textContent: o }))); s.value = now; s.setAttribute("aria-label", name); return s;
+}
+const when_ = ts => { const d = Math.floor((Date.now() / 1000 - ts) / 86400); return d < 1 ? "сегодня" : d < 2 ? "вчера" : `${d} ${plural(d, "день", "дня", "дней")}`; };
+
+// ---------- персонажи ----------
+let charQ = "", charF = "";
+function charsView() {
+  const list = el("div"), q = textInput(charQ, () => {}), fs = [...new Set(A.chars.map(c => c.f))].sort((a, b) => a.localeCompare(b));
+  const fill = () => { charQ = q.value; const t = low(charQ.trim()), hit = A.chars.filter(c => (!charF || c.f === charF) && low(`${c.name} ${c.race} ${c.animal}`).includes(t)).sort((a, b) => a.name.localeCompare(b.name)); list.replaceChildren(...hit.map(c => charLine(c)), ...hit.length ? [] : [dim("Никого не нашлось")]); };
+  q.placeholder = "Имя, раса или вид"; q.type = "search"; q.oninput = fill; fill();
+  return { title: `Персонажи: ${A.chars.length}`, body: [q, el("div", { className: "chips" }, chipSelect("Фракция", "Все фракции", fs, charF, v => { charF = v; redraw(); })), list] };
+}
+const pages = new Map(); // страницы персонажей, которые уже открывали
+async function loadChar(id, again) {
+  const got = async more_ => { const [code, j] = await ask(`/char?id=${id}${more_ ? "&more=1" : ""}`); if (code !== 200) throw Error(j.error); pages.set(id, j); return j; };
+  if (pages.has(id) && !again) return pages.get(id); return got();
+}
+const LONG = 220;
+function charView(id) {
+  return () => {
+    const c = charBy(id), p = pages.get(id), own = mine() && A.mine.includes(id), at = c && spotOf(id); if (!c) return { title: "Персонаж", body: [dim("Этого персонажа уже нет.")] };
+    if (!p) loadChar(id).then(() => redrawIf(id), e => say(e.message && !/fetch|abort|signal/i.test(e.message) ? e.message : "Анкета не загрузилась. Проверь интернет"));
+    else if (p.more && !p.asked) { p.asked = true; ask(`/char?id=${id}&more=1`).then(([code, j]) => { if (code === 200) { j.asked = true; pages.set(id, j); redrawIf(id); } }, () => {}); } // фото старой анкеты бот ищет в канале
+    const face = c.ava || p && p.pics.find(x => x.t === "photo"), f = p && p.fields || {}, about = f["Краткая предыстория"] || f["Характер"] || f["Внешний вид"] || "", req = mine() && seeks(id);
+    const hero = face && el("button", { className: "face", onclick: () => p && viewPics(p.pics.length ? p.pics : [face], Math.max(0, p.pics.findIndex(x => x.v === face.v)), p.link) }, el("img", { src: picUrl(face), alt: "Фото: " + c.name })); if (hero) hero.firstChild.onerror = () => hero.remove();
+    return { hero, title: c.name, body: [
+      el("div", { className: "sub" }, el("span", { textContent: [kindOf(c), c.f].filter(Boolean).join(", ") }), req ? tagged("ищет сорола") : null),
+      stats([c.n, plural(c.n, "пост", "поста", "постов")], [c.idle === null ? "-" : c.idle ? `${c.idle} дн` : "сегодня", c.idle === null ? "ещё не писал" : c.idle ? "назад писал" : "писал"], ...mine() ? [[at ? at.name || "есть" : "нет", "место на карте"]] : []),
+      own && A.wait.includes(id) ? note("Правка анкеты ждёт админов. Пока видна прежняя анкета.") : null,
+      about ? [h3("Описание"), el("p", { textContent: about.length > LONG ? about.slice(0, LONG).replace(/\s+\S*$/, "") + "..." : about })] : null,
+      p && Object.keys(f).length ? line(null, "Вся анкета", "", more(), () => push(ankView(id))) : p ? dim("Текста анкеты у бота нет.") : dim("Загружаю анкету..."),
+      p && (p.pics.length || p.more) ? [h3(p.pics.length ? `Арты: ${p.pics.length}` : "Арты"), p.pics.length ? el("div", { className: "arts" }, ...p.pics.map((x, i) => thumb(x, () => viewPics(p.pics, i, p.link)))) : dim("Ищу фото в канале...")] : null,
+      p && p.by ? dim("Чей: " + p.by) : null,
+      el("div", { className: "two" }, at ? bt("На карте", () => toMap(() => showSpot(id))) : null, own ? bt(at ? "Переставить" : "Поставить на карту", () => toMap(() => putMode(id))) : null, own && at ? bt("Убрать с карты", async e => { if (await act({ do: "where", id }, e.currentTarget)) redraw(); }) : null,
+        p && p.link ? bt("Анкета в канале", () => outside(p.link)) : null, p && mine() && (own || A.can) ? bt("Изменить", () => editAnketa(id), "on") : null, own && !req ? bt("Искать сорола", () => push(sorolForm({ id }))) : null, req && !req.my ? bt("Откликнуться", () => push(replyView(req.id)), "on") : null)] };
+  };
+}
+const redrawIf = id => { const t = stack[stack.length - 1]; if (tab !== "map" && t && t.char === id || t && tab !== "map" && !$("page").querySelector("input,textarea,select")) { t.y = $("page").scrollTop; redraw(); } };
+const ankView = id => () => { const p = pages.get(id), c = charBy(id); return { title: "Анкета: " + c.name, body: [...Object.entries(p.fields).filter(([, v]) => v).map(([k, v]) => el("div", { className: "field" }, el("em", { textContent: k }), el("p", { textContent: v }))), p.link ? bt("Открыть в канале", () => outside(p.link)) : null] }; };
+function thumb(x, fn) {
+  const b = el("button", { className: "art", onclick: fn }); if (x.t === "photo") { const i = el("img", { loading: "lazy", decoding: "async", alt: "" }); i.src = x.url || picUrl(x, true); b.append(i); } else b.append(el("span", { className: "play", textContent: "▶ видео" }));
+  b.setAttribute("aria-label", x.t === "photo" ? "Открыть фото" : "Открыть видео"); return b;
+}
+let filmUrl = "";
+function closeViewer() { $("viewer").hidden = true; $("viewer").replaceChildren(); if (filmUrl) URL.revokeObjectURL(filmUrl); filmUrl = ""; backButton(); }
+function viewPics(list, i, link) { // фото и видео на весь экран
+  closeViewer(); const x = list[i], box = el("div", { className: "big" }), v = $("viewer"), step = d => { const n = i + d; if (list[n]) viewPics(list, n, link); };
+  const fail = () => box.replaceChildren(el("p", { textContent: x.t === "photo" ? "Фото не загрузилось." : "Видео здесь не открыть: оно слишком большое." }), link ? bt("Открыть в канале", () => outside(link), "on") : "");
+  if (x.t === "photo") { const im = el("img", { alt: "" }); im.onerror = fail; im.src = x.url || picUrl(x); box.append(im); }
+  else { box.append(el("p", { textContent: "Загружаю видео..." })); fetch(picUrl(x), { signal: AbortSignal.timeout(120000) }).then(r => { if (!r.ok) throw 0; return r.blob(); }).then(b => { if (!box.isConnected) return; filmUrl = URL.createObjectURL(b); box.replaceChildren(el("video", { src: filmUrl, controls: true, playsInline: true, autoplay: true })); }).catch(fail); } // целиком: иначе айфон его не играет
+  let from = null; box.ontouchstart = e => { from = e.touches.length === 1 ? e.touches[0].clientX : null; }; box.ontouchend = e => { if (from === null || x.t !== "photo") return; const d = e.changedTouches[0].clientX - from; if (Math.abs(d) > 60) step(d < 0 ? 1 : -1); };
+  const shut = bt("✕", closeViewer, "shut"); shut.setAttribute("aria-label", "Закрыть"); const l = bt("‹", () => step(-1)), r = bt("›", () => step(1)); l.setAttribute("aria-label", "Предыдущее"); r.setAttribute("aria-label", "Следующее"); l.disabled = !i; r.disabled = i === list.length - 1;
+  v.replaceChildren(box, shut, ...list.length > 1 ? [el("div", { className: "turn" }, l, el("span", { textContent: `${i + 1} из ${list.length}` }), r)] : []); v.hidden = false; if (tg && tg.BackButton && tg.isVersionAtLeast("6.1")) tg.BackButton.show();
+}
+
+// ---------- я ----------
+function meView() {
+  const m = A.me, list = myChars(), top = Math.max(1, ...m.days), first = list.find(c => c.ava) || list[0];
+  return { title: "", body: [
+    el("div", { className: "who" }, first ? ava({ ...first, name: m.name.replace("@", "") || "?" }, true) : ava({ name: m.name.replace("@", "") || "?", f: "" }, true), el("span", { className: "t" }, el("b", { textContent: m.name }), m.since ? el("em", { textContent: "в РП с " + m.since }) : null, m.tag ? tagged("тег: " + m.tag.t) : null), bt("Карточка", () => toBot("profile"))),
+    A.test ? note("Вкладки пока видишь только ты. Открыть всем: команда /map в личке с ботом.") : null,
+    stats([m.quota ? `${m.week}/${m.quota}` : m.week, "постов за неделю"], [m.debts.length, m.debts.length === 1 ? "ждёт ответа" : "ждут ответа", m.debts.length], [m.ach, plural(m.ach, "ачивка", "ачивки", "ачивок")]),
+    m.rest ? note("Рест: " + m.rest) : null,
+    h3("Посты за 14 дней"), m.days.some(Boolean) ? bars(m.days.map((n, i) => [n, "", i === 13]), top, "постов") : dim("За две недели постов нет."),
+    h3("Ждут твоего ответа"), ...m.debts.length ? m.debts.map(d => line(ava(A.chars.find(c => c.name === d.who) || { name: d.who, f: "" }), d.who, `ждёт: ${d.to}, ${d.ago}${d.more > 0 ? `, и ещё ${d.more}` : ""}`, tagged("открыть"), () => outside(d.url))) : [dim("Долгов нет.")],
+    h3("Мои персонажи"), ...list.map(c => charLine(c, [c.f, (spotOf(c.id) || {}).name || "места нет"].join(", "), more())), ...list.length ? [] : [dim("Персонажей пока нет. Создай первого: это анкета из пяти коротких страниц.")],
+    ...A.news.map(n => line(ava({ name: n || "?", f: "" }), n, "анкета на проверке")),
+    bt(draftName() ? `Дописать анкету: ${draftName()}` : "Создать персонажа", () => newAnketa(), list.length ? "wide" : "wide on"),
+    el("div", { className: "two" }, bt(m.rest ? "Мой рест" : "Взять рест", () => toBot("rest")), bt("Ачивки", () => toBot("ach")), bt("Оформление", () => toBot("profile")), bt("Все персонажи", () => push(charsView)))] };
+}
+function bars(list, top, what) { // [[число, подпись, выделить]]
+  return el("div", { className: "bars" }, ...list.map(([n, t, on]) => { const b = el("div", { title: `${n} ${what}` }, t ? el("b", { textContent: n }) : null, el("i", { className: on ? "on" : "", style: `height:${Math.max(n ? 6 : 2, Math.round(n / top * 64))}px` }), t ? el("span", { textContent: t }) : null); b.setAttribute("aria-label", `${t} ${n} ${what}`); return b; }));
+}
+
+// ---------- соролы ----------
+const flt = { near: false, f: "", theme: "", volume: "" };
+const NEAR = 500; // км
+function sorolView() {
+  const all = A.sorol, my = all.filter(r => r.my), spots = myChars().map(c => spotOf(c.id)).filter(Boolean), chip = (t, on, fn) => { const b = bt(t, fn, "chip" + (on ? " on" : "")); b.setAttribute("aria-pressed", on); return b; }, any = flt.near || flt.f || flt.theme || flt.volume;
+  const list = all.filter(r => !r.my && (!flt.f || r.f === flt.f) && (!flt.theme || r.themes.includes(flt.theme)) && (!flt.volume || r.volume === flt.volume) && (!flt.near || spotOf(r.char) && spots.some(s => dist(s.at, spotOf(r.char).at) < NEAR)));
+  const set = k => v => { flt[k] = v; redraw(); };
+  return { title: "Соролы", body: [
+    el("div", { className: "chips" }, chip("Все", !any, () => { Object.assign(flt, { near: false, f: "", theme: "", volume: "" }); redraw(); }), chip("Рядом", flt.near, () => { if (!spots.length) return say("Сначала поставь своего персонажа на карту: Я, твой персонаж, \"Поставить на карту\"", 7000); flt.near = !flt.near; redraw(); }),
+      chipSelect("Фракция", "Фракция", [...new Set(all.map(r => r.f))].filter(Boolean).sort(), flt.f, set("f")), chipSelect("Тема", "Тема", [...new Set([...A.themes, ...all.flatMap(r => r.themes)])], flt.theme, set("theme")), chipSelect("Объём", "Объём", A.volumes.map(v => v[1]), flt.volume, set("volume"))),
+    ...list.map(sorolCard), list.length ? null : el("div", { className: "card" }, el("p", { textContent: any ? "По этому фильтру заявок нет." : "Сейчас чужих заявок нет." }), dim(any ? "Нажми \"Все\", чтобы увидеть остальные." : "Подай свою, и найдут тебя.")),
+    my.length ? [h3(`Мои заявки: ${my.length}`), ...my.map(sorolCard)] : null, bt("Подать заявку", () => push(sorolForm({})), "wide")] };
+}
+function sorolCard(r) {
+  const c = r.char && charBy(r.char), at = c && spotOf(c.id), who = c || { name: r.name, f: r.f };
+  return el("div", { className: "card" }, el("div", { className: "line" }, ava(who), el("button", { className: "t bare", onclick: () => c && push(charView(c.id)) }, el("b", { textContent: r.name }), el("em", { textContent: [kindOf(r), r.f, at && at.name].filter(Boolean).join(", ") })), el("em", { textContent: when_(r.ts) })),
+    r.note ? el("p", { textContent: r.note }) : null, dim([...r.themes, r.volume, r.freq && r.freq + (/день/.test(r.freq) ? "" : " в неделю")].filter(Boolean).join(" · ")),
+    el("div", { className: "two" }, at ? bt("На карте", () => toMap(() => showSpot(c.id))) : null, r.my ? bt("Изменить", () => push(sorolForm({ rid: r.id }))) : null, r.my ? bt("Закрыть", () => push(sureView("Закрыть заявку?", `Заявка "${r.name}" уйдёт с доски.`, "Закрыть заявку", { do: "close", rid: r.id }))) : null,
+      r.my ? null : r.did ? Object.assign(bt("Отклик отправлен", () => {}), { disabled: true }) : bt("Откликнуться", () => push(replyView(r.id)), "on")));
+}
+const sureView = (title, text, yes, q) => () => ({ title, body: [el("p", { textContent: text }), el("div", { className: "two" }, bt("Отмена", back), bt(yes, async e => { if (await act(q, e.currentTarget)) back(); }, "bad"))] });
+function radio(name, options, now, set) { // [[значение, узел]]
+  return el("div", { className: "radios" }, ...options.map(([v, n]) => { const i = el("input", { type: "radio", name, checked: v === now, onchange: () => set(v) }); return el("label", {}, i, n); }));
+}
+const plain = (t, sub) => el("span", { className: "t" }, el("b", { textContent: t }), sub ? el("em", { textContent: sub }) : null);
+const withAva = c => el("span", { className: "line" }, ava(c), plain(c.name, [c.f, (spotOf(c.id) || {}).name].filter(Boolean).join(", ")));
+function replyView(rid) {
+  const list = myChars(); let who = list.length ? list[0].id : 0, word = "";
+  return () => {
+    const r = A.sorol.find(x => x.id === rid); if (!r) return { title: "Заявка", body: [dim("Эту заявку уже закрыли.")] };
+    const w = textInput(word, () => {}, "textarea", 300); w.oninput = () => { word = w.value; }; w.placeholder = "Например: могу провести через кордон";
+    const go_ = bt(who ? "Откликнуться" : "Заполнить анкету", async e => { if (!who) return newAnketa({ rid, word, to: r.name }); if (await act({ do: "reply", rid, id: who, word }, e.currentTarget)) { stack.pop(); redraw(); } }, "on");
+    return { title: "Кем откликнуться?", body: [dim(`На заявку: ${r.name}, ${kindOf(r)}`), radio("who", [...list.map(c => [c.id, withAva(c)]), [0, plain("Новый персонаж", "сначала анкета, отклик уйдёт после проверки")]], who, v => { who = v; go_.textContent = v ? "Откликнуться" : "Заполнить анкету"; }), field("Пара слов автору, если хочешь", w)], foot: [bt("Отмена", back), go_] };
+  };
+}
+function sorolForm({ rid, id }) {
+  const r = rid && A.sorol.find(x => x.id === rid), free = myChars().filter(c => !seeks(c.id));
+  const d = r ? { volume: (A.volumes.find(v => v[1] === r.volume) || [""])[0], freq: r.freq, themes: [...r.themes], note: r.note } : { id: id || (free[0] || {}).id, volume: "", freq: "", themes: [], note: "" };
+  return () => {
+    if (!r && !myChars().length) return { title: "Заявка на сорола", body: [el("p", { textContent: "Сначала нужен персонаж: заявка подаётся от него." }), bt("Создать персонажа", () => newAnketa(), "wide on")] };
+    if (!r && !free.length) return { title: "Заявка на сорола", body: [el("p", { textContent: "У всех твоих персонажей заявка уже есть. Измени её или закрой в разделе \"Соролы\"." })] };
+    const n = textInput(d.note, () => {}, "textarea", 300); n.oninput = () => { d.note = n.value; }; n.placeholder = "Что хочешь сыграть";
+    return { title: r ? "Заявка: " + r.name : "Заявка на сорола", body: [
+      r ? null : [h3("Кто ищет"), radio("char", free.map(c => [c.id, withAva(c)]), d.id, v => { d.id = v; })],
+      h3("Сколько пишешь"), radio("vol", A.volumes.map(([k, t]) => [k, plain(t)]), d.volume, v => { d.volume = v; }), h3("Как часто в неделю"), radio("freq", A.freqs.map(t => [t, plain(t)]), d.freq, v => { d.freq = v; }),
+      h3("Темы"), el("div", { className: "chips" }, ...[...new Set([...A.themes, ...d.themes])].map(t => { const b = bt(t, () => { const i = d.themes.indexOf(t); i < 0 ? d.themes.push(t) : d.themes.splice(i, 1); b.classList.toggle("on", i < 0); b.setAttribute("aria-pressed", i < 0); }, "chip" + (d.themes.includes(t) ? " on" : "")); b.setAttribute("aria-pressed", d.themes.includes(t)); return b; })),
+      field("Что хочешь сыграть, если есть идея", n)], foot: [bt("Отмена", back), bt(r ? "Сохранить" : "Подать заявку", async e => { if (await act({ do: "sorol", ...d, rid }, e.currentTarget)) { stack.pop(); redraw(); } }, "on")] };
+  };
+}
+
+// ---------- посторонний ----------
+function joinView() {
+  return { title: "Endless War", body: [el("p", { textContent: "Текстовая ролка в Telegram. Мир после ядерных ударов, 2074 год." }), el("p", { textContent: "Сюжет, правила и как вступить - в нашем канале." }), dim("Только 18+"), bt("Открыть канал", () => outside(A.link), "wide on"), bt("Посмотреть карту и лор", () => openTab("world"), "wide"),
+    dim("Соролы и кабинет откроются, когда вступишь."), A.who ? null : dim("Уже в ролке? Отправь боту команду /map и открой карту кнопкой из ответа.")] };
+}
+
+// ---------- кто где ----------
+let putFor = 0;
+function drawWho() { // метки персонажей: рядом стоящие собираются в кружок с числом
+  if (!A || !map || !map.getSource("terr")) return;
+  const list = Object.entries(A.where || {}).map(([id, w]) => [charBy(+id), w]).filter(([c]) => c), data = fc(list.map(([c, w]) => feat("Point", w.at, { id: c.id, l: [...c.name][0].toUpperCase(), c: facColor(c.f), o: c.idle === null || c.idle > 30 ? .5 : 1 }))); // бледнеет, если персонаж месяц не писал
+  if (map.getSource("who")) return map.getSource("who").setData(data);
+  map.addSource("who", { type: "geojson", data, cluster: true, clusterRadius: 34, clusterMaxZoom: 13 }); const many = ["has", "point_count"], tone = ["case", many, 1, ["get", "o"]];
+  map.addLayer({ id: "who", type: "circle", source: "who", paint: { "circle-radius": 14, "circle-color": ["case", many, "#eef3f6", ["get", "c"]], "circle-stroke-color": ["case", many, "#17212b", "#fff"], "circle-stroke-width": 2.5, "circle-opacity": tone, "circle-stroke-opacity": tone } });
+  map.addLayer({ id: "who-text", type: "symbol", source: "who", layout: { "text-field": ["case", many, ["to-string", ["get", "point_count"]], ["get", "l"]], "text-font": ["Noto Sans Bold"], "text-size": 14, "text-allow-overlap": true }, paint: { "text-color": ["case", many, "#17212b", "#fff"], "text-halo-color": "rgba(16,22,27,.6)", "text-halo-width": ["case", many, 0, 1] } });
+}
+async function tapWho(h) { // нажали на метку
+  const ids = h.properties.point_count ? (await map.getSource("who").getClusterLeaves(h.properties.cluster_id, 100, 0)).map(f => f.properties.id) : [h.properties.id]; whoSheet(ids, h.geometry.coordinates);
+}
+function whoSheet(ids, at) {
+  const names_ = [...new Set(ids.map(i => spotOf(i).name).filter(Boolean))];
+  sheet(el("h2", { textContent: names_.length === 1 ? names_[0] : names_.length ? names_.slice(0, 2).join(", ") + (names_.length > 2 ? " и рядом" : "") : "Персонажи" }), dim(`сейчас здесь: ${ids.length}`), ...ids.map(i => charLine(charBy(i))), el("div", { className: "two" }, bt("Об этом месте", () => place(at)), ids.length > 1 && map.getZoom() < 9 ? bt("Приблизить", () => { close(); map.easeTo({ center: at, zoom: map.getZoom() + 2.5 }); }) : null)); lift(at);
+}
+function showSpot(id) { const w = spotOf(id); if (!w) return; map.jumpTo({ center: w.at, zoom: Math.max(map.getZoom(), 5) }); const same_ = Object.keys(A.where).map(Number).filter(i => charBy(i) && dist(spotOf(i).at, w.at) < 3); whoSheet(same_, w.at); }
+function putMode(id) { putFor = id; tool = { mode: "put" }; hint(`Нажми на карту, где сейчас ${charBy(id).name}. Город можно найти поиском справа`); }
+async function putAt(at, id = putFor) { // куда поставить своего персонажа
+  const c = charBy(id), run = ++asked; tool = null; hint(""); if (!c) return;
+  const [deep, was] = await Promise.all([depthAt(at).catch(() => null), oldPlace(at, false).catch(() => ({}))]); if (run !== asked) return; if (deep > 0) { putMode(id); return hint("Здесь вода. Выбери место на суше"); }
+  const n = was.near, name = textInput(n ? n.km < 5 ? n.name : `${n.name}, ${Math.round(n.km)} км` : "", () => {}, "input", 60), list = myChars(); let who = id; hereAt(at);
+  sheet(el("h2", { textContent: "Поставить сюда?" }), list.length > 1 ? radio("put", list.map(x => [x.id, withAva(x)]), who, v => { who = v; }) : line(ava(c), c.name, c.f), field("Как назвать место", name), dim("Увидят все участники. Убрать можно на странице персонажа."),
+    el("div", { className: "two stick" }, bt("Другое место", () => { close(); putMode(who); }), bt("Поставить", async e => { if (await act({ do: "where", id: who, at, name: name.value.trim() }, e.currentTarget)) { close(); showSpot(who); } }, "on"))); lift(at);
+}
+function placeMore(at, town) { // добавка к карточке места
+  if (!A) return []; const near_ = Object.entries(A.where || {}).map(([i, w]) => [charBy(+i), w, dist(w.at, at)]).filter(([c, , km]) => c && km < 60).sort((p, q) => p[2] - q[2]);
+  return [near_.length ? h3(`Кто рядом: ${near_.length}`) : null, ...near_.slice(0, 8).map(([c, w, km]) => charLine(c, [c.f, km < 3 ? "здесь" : `${Math.round(km)} км`].join(", "))), el("div", { className: "two" }, bt("🌦 Погода здесь", () => push(weatherView(at, town))), mine() && myChars().length ? bt("📌 Мой персонаж здесь", () => putAt(at, putFor && A.mine.includes(putFor) ? putFor : myChars()[0].id)) : null)].filter(Boolean);
+}
+
+// ---------- запуск ----------
+if (tg && tg.BackButton && tg.isVersionAtLeast("6.1")) tg.BackButton.onClick(back);
+new MutationObserver(backButton).observe($("sheet"), { attributes: true, attributeFilter: ["hidden"] });
+(async () => {
+  let seen = null; try { seen = localStorage.getItem(SEEN); } catch { /* нет хранилища */ } if (seen) drawNav();
+  const ok = await loadApp(); if (!A) { if (ok && seen) { document.body.classList.remove("app"); for (const i of ["nav", "page", "foot", "bWeather"]) $(i).hidden = true; tab = "map"; } return; }
+  while (!D) await wait(100); drawNav(); if (tab !== "map") redraw();
+  while (!map || !map.getSource || !map.getSource("terr") || !terrs.length) await wait(150); drawWho();
+  if (!mine() && !location.hash.includes("p=")) { let old_ = 1; try { old_ = sessionStorage.getItem("ew-hello"); sessionStorage.setItem("ew-hello", "1"); } catch { /* нет хранилища */ } if (!old_ && tab === "map") openTab("join"); }
+})();

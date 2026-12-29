@@ -8,6 +8,7 @@ const KINDS = {
   wall: ["line", "Стена"], rail: ["line", "Железная дорога"], road: ["line", "Дорога"],
   base: ["point", "База"], city: ["point", "Город"], factory: ["point", "Завод"], gun: ["point", "Гаусс-пушка"],
   lab: ["point", "Лаборатория"], bunker: ["point", "Бункер"], port: ["point", "Порт"], danger: ["point", "Опасное место"],
+  npp: ["point", "АЭС"], hydro: ["point", "ГЭС"], coal: ["point", "Электростанция"], oil: ["point", "Нефть"], gas: ["point", "Газ"], mine: ["point", "Рудник"], field: ["point", "Поля"],
 };
 // значки 24x24: белым на кружке цвета фракции
 const ICONS = {
@@ -19,7 +20,12 @@ const ICONS = {
   bunker: "M2 19a10 10 0 0 1 20 0h-6v-5H8v5z",
   port: "M11 8V7a3 3 0 1 1 2 0v1h4v2h-4v8c3 0 5-2 6-5h2c-1 5-4 8-9 8s-8-3-9-8h2c1 3 3 5 6 5v-8H7V8z",
   danger: "M12 2a8 8 0 0 0-5 14v4h10v-4a8 8 0 0 0-5-14zM9 9a2 2 0 1 1-.01 0zM15 9a2 2 0 1 1-.01 0z",
+  npp: "M14 2 5 14h6l-2 8 10-13h-6z", hydro: "M14 2 5 14h6l-2 8 10-13h-6z", coal: "M14 2 5 14h6l-2 8 10-13h-6z",
+  oil: "M12 2c4 6 6 9 6 12a6 6 0 0 1-12 0c0-3 2-6 6-12z", gas: "M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-4 2-7 2 1 3 2 3 4 1-3 1-5 1-9z",
+  mine: "M3 9c5-6 13-6 18 0l-2 1c-2-2-4-3-6-3v14h-2V7c-2 0-4 1-6 3z", field: "M11 22V12C7 12 5 9 5 5c4 0 6 2 7 5 1-3 3-5 7-5 0 4-2 7-6 7v10z",
 };
+const STATES = { "работает": "#4fc36b", "вполсилы": "#f0b93a", "стоит": "#ff5a4d", "под водой": "#5ea8e8", "не решено": "#93a5b3" }; // состояние места: цвет кольца
+const PLANTS = { power: ["npp", "hydro", "coal"], food: ["field"], fuel: ["oil", "gas"], dig: ["mine"], works: ["factory"] }, plantOf = it => it.state === undefined && it.t === "factory" ? "" : Object.keys(PLANTS).find(k => PLANTS[k].includes(it.t)) || "";
 const LAYERS = {
   terr: ["Территории", ["terr-fill", "terr-line", "terr-name"], true],
   nature: ["🌲 Природа и города", ["nature", "city-glow", "city-area", "city-house"], false],
@@ -27,12 +33,13 @@ const LAYERS = {
   sky: ["Закрытое небо", ["sky-fill", "sky-line", "sky-dot"], true],
   lines: ["Стены и новые дороги", ["wall", "wall-teeth", "rail", "rail-dash", "road"], true],
   points: ["Базы, заводы, города", ["points"], true],
+  power: ["⚡ Электричество", [], true], food: ["🌾 Поля, хлеб", [], true], fuel: ["🛢 Нефть и газ", [], false], dig: ["⛏ Руда, уголь, соль", [], false], works: ["🏭 Заводы", [], false],
   oldcity: ["Старые города", ["old-city"], true],
   oldroad: ["Дороги", ["old-road", "old-road-edge"], true],
   oldrail: ["Железные дороги", ["old-rail", "old-rail-edge"], true],
   oldland: ["Старые границы и страны", ["old-border", "old-country"], true],
 };
-const API = "https://icy-hawk.hostedbyfps.com/map"; // бот: хранит карту и проверяет, кто админ
+const API = location.hostname === "localhost" && !location.search ? "/map" : "https://icy-hawk.hostedbyfps.com/map"; // бот: хранит карту и проверяет, кто админ
 const LOCAL = location.hostname === "localhost" && new URLSearchParams(location.search).has("edit"); // редактор для разработки, без сохранения
 // подпись Telegram; у кнопки под полем ввода её нет, поэтому админам бот кладёт в адрес свой ключ
 const INIT = tg && tg.initData || (location.hash.match(/[#&?]k=(\d+\.\w+)/) || [])[1] || "", DRAFT = "ew-map-draft2", LAST = "ew-map-last", OFF = "ew-map-off";
@@ -153,7 +160,7 @@ async function findWet() { // затопленные точки игрокам �
   if (run !== wetRun) return;
   wet = new Set(pts.filter((_, i) => res[i]).map(i => i.id)); render();
 }
-function fixData(m) { m.gone ||= {}; m.gone.road ||= []; m.gone.rail ||= []; m.cut ||= {}; return m; } // в исходной карте этого нет
+function fixData(m) { m.rel ||= { ...REL }; m.gone ||= {}; m.gone.road ||= []; m.gone.rail ||= []; m.cut ||= {}; return m; } // в исходной карте этого нет
 
 // ---------- данные на карту ----------
 const fc = features => ({ type: "FeatureCollection", features });
@@ -183,7 +190,7 @@ const names = () => { // земля может уходить за край эк
   map.getSource("name").setData(fc(out.map(({ g, ...f }) => f)));
 };
 function render() { boxes = new WeakMap();
-  const terr = [], zone = [], line = [], point = [], name = [];
+  const terr = [], zone = [], line = [], point = [], name = [], plant = [];
   for (const f in D.factions) {
     const own = world.objects.countries.geometries.filter(c => D.countries[c.id] === f);
     if (!own.length) continue;
@@ -200,9 +207,9 @@ function render() { boxes = new WeakMap();
       const label = it.name || (D.factions[it.f] || {}).name, at = it.t === "terr" && label && centre(it.g);
       if (at) name.push({ ...feat("Point", at, { name: label, f: it.f }), g: shape });
     } else if (shapeOf(it) === "line") line.push(feat("LineString", it.g, p));
-    else if (editing || !wet.has(it.id)) point.push(feat("Point", it.g, p));
+    else if (editing || !wet.has(it.id)) { const k = !editing && plantOf(it); if (!k) point.push(feat("Point", it.g, p)); else if (LAYERS[k][2]) plant.push(feat("Point", it.g, { ...p, c: STATES[it.state] || STATES["не решено"], name: p.name + (it.state && it.state !== "работает" ? `\n${it.state}` : "") })); }
   }
-  lands = name; terrs = terr; for (const [k, v] of Object.entries({ terr, zone, line, point })) map.getSource(k).setData(fc(v));
+  lands = name; terrs = terr; for (const [k, v] of Object.entries({ terr, zone, line, point, plant })) map.getSource(k).setData(fc(v));
   names(); showSky(way && !!REACH[mode]);
   renderEdit();
 }
@@ -228,7 +235,7 @@ function mergeMaps(base, mine, theirs) { // что менял я - моё, ос�
   const byId = l => Object.fromEntries(l.map(x => ["_" + x.id, x])), list = (b, m, t) => Object.values(keys(byId(b), byId(m), byId(t)));
   return {
     ...theirs, factions: keys(base.factions, mine.factions, theirs.factions), countries: keys(base.countries, mine.countries, theirs.countries),
-    cut: keys(base.cut, mine.cut, theirs.cut), gone: keys(base.gone, mine.gone, theirs.gone), items: list(base.items, mine.items, theirs.items),
+    cut: keys(base.cut, mine.cut, theirs.cut), gone: keys(base.gone, mine.gone, theirs.gone), items: list(base.items, mine.items, theirs.items), rel: keys(base.rel || {}, mine.rel || {}, theirs.rel || {}),
     water: { base: mine.water.base === base.water.base ? theirs.water.base : mine.water.base, spots: list(base.water.spots, mine.water.spots, theirs.water.spots) },
   };
 }
@@ -303,7 +310,7 @@ async function drawMap() {
       sources: {
         land: { ...raster("land"), attribution: "Высоты: Mapzen, AWS Terrain Tiles" }, water: raster("water"), nature: { ...raster("nature"), attribution: "Природа: NASA GIBS, MODIS" },
         old: { type: "vector", url: "https://tiles.openfreemap.org/planet" }, ways: { type: "vector", tiles: ["ways://{z}/{x}/{y}"], minzoom: 4, maxzoom: 14 },
-        terr: empty(), zone: empty(), line: empty(), point: empty(), name: empty(), edit: empty(), way: empty(), sky: empty(), ...radMap && { rad: { type: "image", url: "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==", coordinates: radPlace() } },
+        terr: empty(), zone: empty(), line: empty(), point: empty(), name: empty(), edit: empty(), way: empty(), sky: empty(), plant: { type: "geojson", data: fc([]), cluster: true, clusterRadius: 38, clusterMaxZoom: 5 }, ...radMap && { rad: { type: "image", url: "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==", coordinates: radPlace() } },
         countries: { type: "geojson", data: topojson.feature(world, world.objects.countries) },
       },
       layers: [
@@ -343,6 +350,10 @@ async function drawMap() {
         old("old-city", "symbol", "place", { minzoom: 3.5, filter: ["match", ["get", "class"], ["city", "town"], true, false], layout: text(12, { "text-field": ru, "text-font": ["Noto Sans Regular"], "symbol-sort-key": ["get", "rank"], "text-padding": 10 }), paint: { "text-color": "#f3f1e6", "text-halo-color": "#20262b", "text-halo-width": 1.2 } }),
         { id: "terr-name", type: "symbol", source: "name", maxzoom: 8, layout: text(zoomed(2, 12, 6, 20), { "text-field": ["get", "name"], "text-transform": "uppercase", "text-letter-spacing": .06, "text-variable-anchor": ["center", "bottom", "top", "left", "right"], "text-radial-offset": 2.6 }), paint: { "text-color": "#fff", "text-halo-color": "#10161b", "text-halo-width": 1.8 } },
         { id: "points", type: "symbol", source: "point", layout: { "icon-image": ["get", "icon"], "icon-size": zoomed(2, .6, 6, 1), "icon-allow-overlap": true, ...text(12, { "text-field": ["step", ["zoom"], "", 4, ["get", "name"]], "text-anchor": "top", "text-offset": [0, 1.3], "text-optional": true }) }, paint: { "text-color": "#fff", "text-halo-color": "#10161b", "text-halo-width": 1.6 } },
+        { id: "plants-many", type: "circle", source: "plant", filter: ["has", "point_count"], paint: { "circle-radius": 13, "circle-color": "#202c38", "circle-stroke-color": "#93a5b3", "circle-stroke-width": 2 } },
+        { id: "plants-text", type: "symbol", source: "plant", filter: ["has", "point_count"], layout: text(12, { "text-field": ["to-string", ["get", "point_count"]], "text-font": ["Noto Sans Bold"], "text-allow-overlap": true }), paint: { "text-color": "#fff" } },
+        { id: "plants-ring", type: "circle", source: "plant", filter: ["!", ["has", "point_count"]], paint: { "circle-radius": zoomed(2, 11, 6, 17), "circle-color": ["get", "c"] } },
+        { id: "plants", type: "symbol", source: "plant", filter: ["!", ["has", "point_count"]], layout: { "icon-image": ["get", "icon"], "icon-size": zoomed(2, .6, 6, .95), "icon-allow-overlap": true, ...text(12, { "text-field": ["step", ["zoom"], "", 5, ["get", "name"]], "text-anchor": "top", "text-offset": [0, 1.4], "text-optional": true }) }, paint: { "text-color": "#fff", "text-halo-color": "#10161b", "text-halo-width": 1.6 } },
         { id: "edit-line", type: "line", source: "edit", filter: ["all", ["==", ["geometry-type"], "LineString"], ["!", ["has", "k"]]], paint: { "line-color": "#fff", "line-width": 2, "line-dasharray": [2, 1.5] } },
         { id: "edit-brush", type: "line", source: "edit", filter: ["all", ["==", ["geometry-type"], "LineString"], ["has", "k"]], layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": ["get", "c"], "line-opacity": .5, "line-width": ["get", "w"] } },
         { id: "edit-dab", type: "circle", source: "edit", filter: ["all", ["==", ["geometry-type"], "Point"], ["has", "w"]], paint: { "circle-color": ["get", "c"], "circle-opacity": .5, "circle-radius": ["/", ["get", "w"], 2] } },
@@ -369,6 +380,7 @@ function onTap(e) {
   if (dragged) { dragged = false; return; }
   const mode = tool && tool.mode;
   if (mode === "new") return addTap(near(e));
+  if (mode === "put") return putAt(near(e));
   if (mode === "country") {
     const c = map.queryRenderedFeatures(e.point, { layers: ["country-hit"] })[0]; if (!c) return;
     const id = String(c.id).padStart(3, "0"); remember();
@@ -384,12 +396,18 @@ function onTap(e) {
     return s ? spotForm(s.properties.id) : addSpot(near(e));
   }
   if (mode) return;
+  if (wx.on) { hereAt(near(e)); return push(weatherView(near(e))); }
+  if (!editing) {
+    const h = map.queryRenderedFeatures(box(e.point), { layers: map.getLayer("who") ? ["who", "plants-many"] : ["plants-many"] })[0];
+    if (h && h.layer.id === "who") return tapWho(h);
+    if (h) return map.easeTo({ center: h.geometry.coordinates, zoom: Math.min(6.2, map.getZoom() + 2) });
+  }
   const see = (layers, exact) => map.queryRenderedFeatures(exact ? e.point : box(e.point), { layers });
-  for (const layers of [["points"], ["wall", "rail", "road"], ["zone-fill", "terr-fill"]]) {
-    if (!editing && layers[1]) { if (way && see(["way-line"]).length) return hereAt(null), wayView(); if (layers[1] === "terr-fill") break; }
+  for (const layers of [["points", "plants"], ["wall", "rail", "road"], ["zone-fill", "terr-fill"]]) {
+    if (!editing && layers[1] !== "plants") { if (way && see(["way-line"]).length) return hereAt(null), wayView(); if (layers[1] === "terr-fill") break; }
     const far = x => { if (x.geometry.type !== "Point") return 0; const p = map.project(x.geometry.coordinates); return Math.hypot(p.x - e.point.x, p.y - e.point.y); };
     const hit = see(layers, layers[1] === "terr-fill").filter(x => x.properties.id).sort((p, q) => far(p) - far(q))[0];
-    if (hit) return editing ? itemForm(hit.properties.id) : card(item(hit.properties.id), layers[1] && near(e));
+    if (hit) return editing ? itemForm(hit.properties.id) : card(item(hit.properties.id), layers[1] !== "plants" && near(e));
   }
   if (editing) return;
   const town = see(["old-city"])[0]; place(town ? town.geometry.coordinates : near(e), null, town && { name: town.properties["name:ru"] || town.properties["name:latin"] || town.properties.name, c: town.properties.class, at: town.geometry.coordinates, km: 0 });
@@ -409,13 +427,13 @@ const key = (c, t) => el("div", { className: "key" }, el("span", { className: "s
 const card = (it, at) => editing ? itemForm(it.id) : place(at || middle(it), it);
 function lift(at) { // окно снизу не должно закрывать место, о котором говорит
   if (innerWidth >= 760 || $("sheet").hidden) return;
-  const y = map.project(at).y, top = innerHeight - $("sheet").offsetHeight; if (y > top - 30) map.panBy([0, y - top / 2 - 30]);
+  const y = map.project(at).y, top = $("sheet").offsetTop; if (y > top - 30) map.panBy([0, y - top / 2 - 30]);
 }
 function firstTime() {
   try { if (localStorage.getItem("ew-map-seen")) return; localStorage.setItem("ew-map-seen", "1"); } catch { return; }
   if ($("hint").hidden && $("sheet").hidden) hint("Нажми на любое место, чтобы узнать, что там");
 }
-function showLayer(k) { for (const i of LAYERS[k][1]) if (map.getLayer(i)) map.setLayoutProperty(i, "visibility", LAYERS[k][2] ? "visible" : "none"); if (k === "nature" || k === "terr") showNature(); }
+function showLayer(k) { for (const i of LAYERS[k][1]) if (map.getLayer(i)) map.setLayoutProperty(i, "visibility", LAYERS[k][2] ? "visible" : "none"); if (k === "nature" || k === "terr") showNature(); if (PLANTS[k] && terrs.length) render(); }
 try { for (const k of JSON.parse(localStorage.getItem(OFF))) { const on = k[0] === "+", l = LAYERS[on ? k.slice(1) : k]; if (l) l[2] = on; } } catch { /* ничего не меняли */ } // "+" - включено
 const keepLayers = () => { try { localStorage.setItem(OFF, JSON.stringify(Object.keys(LAYERS).map(k => (LAYERS[k][2] ? "+" : "") + k))); } catch { /* нет места */ } };
 function picture(k) { // значок как на карте
@@ -431,11 +449,12 @@ function layersSheet() {
   sheet(el("h2", { textContent: "Обозначения" }), layerBox("nature", layersSheet),
     ...LAYERS.nature[2] ? [...Object.values(NATURE).map(([c, t]) => key(c, t)), el("p", { className: "dim", textContent: "Снимок довоенный: где стоят здания, видно, а живёт ли там кто-то, нет" })] : [],
     el("h3", { textContent: "Фракции" }), el("p", { className: "dim", textContent: "Нажми на фракцию, чтобы увидеть её земли" }), ...factionRows(),
+    ...D.items.some(plantOf) ? [el("h3", { textContent: "Чем живут фракции" }), ...Object.keys(PLANTS).map(k => layerBox(k)), el("p", { className: "dim", textContent: "Число в тёмном кружке - сколько мест рядом, в светлом - сколько персонажей. Кольцо вокруг значка - состояние:" }), ...Object.entries(STATES).map(([t, c]) => key(c, t))] : [],
     el("h3", { textContent: "Зоны" }), key("#111519", "Анархия, руины"), ...LEVELS.slice(1).map(([t, what, c]) => key(c, `Радиация ${t}: ${what}`)), key("#c4ff38", "Радиация, сила неизвестна"), key(SKY[3][2], "Закрытое небо: собьют"), bt("✈️ Где опасно летать", skyView), key("#ff783c", "Минное поле"),
     key("#3a7a92", "Затопленная суша"), key("#1b425c", "Старые моря и озёра"),
     el("h3", { textContent: "Значки" }), ...used.map(k => el("div", { className: "key" }, picture(k), KINDS[k][1])),
     el("h3", { textContent: "Что показывать" }),
-    ...Object.keys(LAYERS).filter(k => k !== "nature").map(k => layerBox(k)));
+    ...Object.keys(LAYERS).filter(k => k !== "nature" && !PLANTS[k]).map(k => layerBox(k)));
 }
 
 // ---------- поиск ----------
@@ -472,8 +491,14 @@ function editSheet() {
   const head = t => el("h3", { textContent: t });
   sheet(el("h2", { textContent: "Редактор" }), el("p", { className: "dim", textContent: LOCAL ? "Режим разработки, сохранения нет." : "Правки увидят все, когда нажмёшь дискету." }),
     row(bt("Кисть и ластик", brushSheet, "on")), head("Поставить точку"), group("point"), head("Провести линию"), group("line"), head("Обвести зону"), group("area"),
-    head("Мир"), row(bt("Вода", waterSheet), bt("Страны фракций", countrySheet), bt("Фракции", factionSheet)),
+    head("Мир"), row(bt("Вода", waterSheet), bt("Страны фракций", countrySheet), bt("Фракции", factionSheet), bt("Отношения", () => relSheet()), !A || D.items.some(i => i.t !== "factory" && plantOf(i)) ? null : bt("Точки интереса: добавить", placesSheet)),
     head("Вернуть"), row(bt("Как было до правок", backSheet, "bad"), bt("История изменений", historySheet)), head("Файл"), row(bt("Скачать карту", saveFile)), head("Всё сделал"), row(bt("Закончить правку", () => $("bEdit").click())));
+}
+function placesSheet() { // 95 мест одной правкой: увидят после дискеты, стрелка отменяет
+  sheet(el("h2", { textContent: "Точки интереса" }), el("p", { textContent: "Добавятся 95 мест: электростанции, нефть и газ, рудники, заводы, поля. Хозяева расставлены по новым границам. Если границы на карте ещё старые, сначала поправь их." }), row(bt("Назад", editSheet), bt("Добавить", async () => {
+    let l; try { l = await (await fetch("places.json")).json(); } catch { return hint("Список не загрузился. Проверь интернет"); }
+    remember(); D.items.push(...l.map(x => ({ id: uid(), t: x.t, name: x.name, f: D.factions[x.f] ? x.f : "", note: x.why, g: [x.lon, x.lat], state: x.state }))); changed(); findWet(); editSheet(); hint("Добавил. Нажми дискету, чтобы увидели все");
+  }, "on")));
 }
 function newItem(t) {
   close(); tool = { mode: "new", t, shape: KINDS[t][0], g: [] };
@@ -494,7 +519,7 @@ function newSheet() {
 async function finish(g) {
   if (tool.shape === "point" && await isWet(g).catch(() => false)) return hint("Здесь вода. Поставь на сушу");
   if (!tool || tool.mode !== "new") return;
-  remember(); const it = { id: uid(), t: tool.t, name: "", f: "", note: "", g };
+  remember(); const it = { id: uid(), t: tool.t, name: "", f: "", note: "", g, ...plantOf({ t: tool.t, state: "" }) && { state: "работает" } };
   D.items.push(it); tool = null; changed(); itemForm(it.id);
 }
 const field = (label, input) => el("label", {}, label, input);
@@ -509,12 +534,13 @@ function textInput(val, set, tag = "input", max = 80) {
 function itemForm(id) {
   const it = item(id), set = k => v => { remember(); it[k] = v; changed(); };
   sel = id; tool = null; hint(""); renderEdit();
-  sheet(el("h2", { textContent: KINDS[it.t][1] }), field("Название", textInput(it.name, set("name"))), field("Чьё", fSelect(it.f, set("f"))),
+  sheet(el("h2", { textContent: KINDS[it.t][1] }), field("Название", textInput(it.name, set("name"))), field("Чьё", fSelect(it.f, set("f"))), PLANTS.works.includes(it.t) || plantOf(it) ? field("Состояние", stateSelect(it.state, set("state"))) : null,
     field("Описание", textInput(it.note, set("note"), "textarea", 600)),
     row(bt("Готово", editSheet, "on"), bt(shapeOf(it) === "point" ? "Переставить" : "Править точки", () => shapeMode(id)),
       bt("Удалить", () => { remember(); D.items = D.items.filter(i => i.id !== id); changed(); editSheet(); hint("Удалено. Стрелка справа вернёт"); }, "bad")));
   if (shapeOf(it) === "point") lift(it.g);
 }
+function stateSelect(now, set) { const s = el("select", { onchange: () => set(s.value) }, ...[...new Set([...Object.keys(STATES), now || "не решено"])].map(t => el("option", { value: t, textContent: t }))); s.value = now || "не решено"; return s; }
 function shapeMode(id) {
   const point = shapeOf(item(id)) === "point";
   sel = id; tool = { mode: "shape" }; vert = null;
