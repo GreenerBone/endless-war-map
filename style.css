@@ -13,7 +13,7 @@ button.bad{color:#ff8f85}
 #hint{position:absolute;top:64px;left:12px;right:68px;width:fit-content;max-width:420px;background:var(--hot);color:#17212b;border-radius:10px;padding:8px 12px;font-size:14px}
 #sheet{position:absolute;z-index:3;left:0;right:0;bottom:0;max-height:52%;overflow:auto;background:var(--bg);border-top:1px solid var(--line);border-radius:16px 16px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
 #bClose{position:sticky;float:right;top:0;width:38px;min-height:38px;padding:0;z-index:2}
-h2{font-size:18px;margin:4px 48px 8px 0;overflow-wrap:anywhere}
+h2{font-size:18px;margin:4px 48px 8px 0;min-height:30px;overflow-wrap:anywhere}
 h3{font-size:13px;color:var(--dim);font-weight:600;margin:16px 0 6px}
 p{margin:6px 0;white-space:pre-wrap;overflow-wrap:anywhere}
 .dim{color:var(--dim);font-size:13px}
@@ -39,9 +39,19 @@ input[type=color]{width:44px;height:38px;padding:2px;background:var(--bg2);borde
 .modes button{flex:1;padding:7px 0;font-size:18px;line-height:1.25}
 .modes b{display:block;font-size:12.5px}
 .modes button:disabled{opacity:.45;cursor:default}
+.key img{width:26px;height:26px;margin:0 -5px}
+.about{margin:0 0 8px 8px;padding-left:16px;border-left:2px solid var(--hot)}
+button.st{width:100%;background:none;border:0;border-top:1px solid var(--line);border-radius:0}
 .st{display:flex;gap:10px;align-items:center;padding:7px 0;border-top:1px solid var(--line);text-align:right}
 .st i{font-style:normal;width:22px;text-align:center;flex:none}
 .st i .sw{display:block;margin:auto}
 .st>span{flex:1;text-align:left}
 .st em{font-style:normal;color:var(--dim);font-size:13px;display:block}
 button.lit{background:#2b3a49;border-radius:8px;padding-left:8px;outline:2px solid var(--hot)}
+.count{display:flex;align-items:center;gap:10px;margin:8px 0}
+.count span{flex:1}
+.count b{min-width:22px;text-align:center;font-size:17px}
+.count button{min-width:42px}
+.st select{max-width:58%;padding:6px 8px}
+.risk{box-shadow:inset 3px 0 #ff5a4d;padding-left:9px}
+button.yes{color:#ff8f85}

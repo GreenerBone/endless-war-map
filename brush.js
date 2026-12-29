@@ -1,6 +1,6 @@
 "use strict";
 // Кисть и ластик: территории, зоны, старые дороги и ж/д. Фигуры складывает и вычитает Clipper в целых числах.
-const WORLD = 2 ** 25, C = ClipperLib, CDN = "https://cdn.jsdelivr.net/npm/";
+const WORLD = 2 ** 25, C = ClipperLib;
 const BRUSH = { terr: "Территория", anarchy: "Анархия, руины", rad: "Радиация", mines: "Минное поле", road: "Дороги", rail: "Железные дороги" };
 const isWay = k => k === "road" || k === "rail";
 const brush = { kind: "terr", f: "", erase: false, px: 30, hand: false };
@@ -28,7 +28,7 @@ function strokeShape(points, px) {
 // ---------- старые дороги: из плитки вырезаем стёртое ----------
 let roadTools, wayV = 0;
 function getRoadTools() {
-  return roadTools ||= Promise.all([import(CDN + "@mapbox/vector-tile@1.3.1/+esm"), import(CDN + "pbf@3.3.0/+esm"), import(CDN + "vt-pbf@3.1.3/+esm"),
+  return roadTools ||= Promise.all([import("./lib/mapbox-vector-tile-1-3-1.js"), import("./lib/pbf-3-3-0.js"), import("./lib/vt-pbf-3-1-3.js"),
     fetch("https://tiles.openfreemap.org/planet").then(r => r.json())]).then(([a, b, c, t]) => ({ VectorTile: a.VectorTile, Pbf: b.default, vt: c, url: t.tiles[0] }));
 }
 const BIG = new Set(["motorway", "trunk"]), SMALL = new Set(["primary", "secondary", "tertiary", "minor"]);
