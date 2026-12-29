@@ -396,7 +396,7 @@ function onTap(e) {
     return s ? spotForm(s.properties.id) : addSpot(near(e));
   }
   if (mode) return;
-  if (wx.on) { hereAt(near(e)); return push(weatherView(near(e))); }
+  if (wx.on) { hereAt(null); return push(weatherView(near(e))); } // точку не ставим: погода открывается отдельной страницей
   if (!editing) {
     const h = map.queryRenderedFeatures(box(e.point), { layers: map.getLayer("who") ? ["who", "plants-many"] : ["plants-many"] })[0];
     if (h && h.layer.id === "who") return oneEnd() ? place(h.geometry.coordinates) : tapWho(h);

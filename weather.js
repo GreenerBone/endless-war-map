@@ -47,15 +47,22 @@ function meaning(w, m) { // только то, что следует из чис
   const out = [`В ${IN[m]} ${w.rain[m] >= 3 || w.snow[m] < 3 ? `дождь ${often(w.rain[m])}` : ""}${w.snow[m] >= 3 ? `${w.rain[m] >= 3 ? ", " : ""}снег ${often(w.snow[m])}` : ""}.${w.night ? ` Ночью около ${sign(w.night[m])}, днём около ${sign(w.day[m])}.` : ` В среднем ${sign(w.t[m])}.`}`];
   if (w.blizzard && w.blizzard[m] >= 3) out.push(`Метель бывает в ${w.blizzard[m]} ${plural(w.blizzard[m], "дне", "днях", "днях")} из 100.`); if (w.min) out.push(`Самый сильный мороз в этом месяце за 20 лет: ${sign(w.min[m])}.`.replace("Самый сильный мороз", w.min[m] < 0 ? "Самый сильный мороз" : "Самая холодная ночь")); return out;
 }
+async function placeName(at) { // [название, где точка]: город рядом, море или просто точка
+  const [deep, was] = await Promise.all([depthAt(at).catch(() => null), oldPlace(at, map.getZoom() < 6).catch(() => ({}))]), sea = deep > 0; let n = was.near; if (n && !/[а-яё]/i.test(n.name)) n = (await oldPlace(at, true).catch(() => ({}))).near || n; // у деревень часто нет русского названия
+  if (n && n.km < 5) return [n.name, ""];
+  const km = n && Math.round(n.km), by = n ? `${km} км до старого города ${n.name}` : ""; return n && km < 60 && !sea ? [n.name, "Точка рядом: " + by] : [sea ? "море" : "точка на карте", by && `Ближе всего: ${by}`];
+}
 const weatherView = (at, name) => {
-  let m = wx.m, failed = false;
-  return () => {
-    const title = name ? name + ", погода" : "Погода здесь"; if (!CL) { if (!failed) climate().then(redraw, () => { failed = true; redraw(); }); return { title, body: [dim(failed ? "Не загрузилась. Проверь интернет." : "Загружаю...")] }; }
+  let m = wx.m, failed = false, spot = name ? [name, ""] : null, asking = false;
+  const view = () => {
+    if (!spot && !asking) { asking = true; placeName(at).catch(() => ["точка на карте", ""]).then(s => { spot = s; if (tab !== "map" && stack[stack.length - 1].view === view) { stack[stack.length - 1].y = $("page").scrollTop; redraw(); } }); }
+    const title = spot ? "Погода: " + spot[0] : "Погода"; if (!CL) { if (!failed) climate().then(redraw, () => { failed = true; redraw(); }); return { title, body: [dim(failed ? "Не загрузилась. Проверь интернет." : "Загружаю...")] }; }
     const w = weatherAt(at); if (!w) return { title, body: [el("p", { textContent: "Данных нет: погода посчитана для Европы, Азии и США." })] };
     const wets = w.rain.map((n, i) => n + w.snow[i]), top = Math.max(20, ...wets), rad = w.rad ?? radLevel(radCell(...at), radZones().some(z => inside(z.g, at))), pick = el("select", { className: "chip on", onchange: () => { m = +pick.value; redraw(); } }, ...IN.map((t, i) => el("option", { value: i, textContent: "в " + t }))); pick.value = m; pick.setAttribute("aria-label", "Месяц");
-    return { title: w.city && !name ? w.city + ", погода" : title, body: [el("div", { className: "chips" }, pick), stats([sign(w.t[m]), "в среднем"], [`${wets[m]}%`, w.snow[m] > w.rain[m] ? "дней со снегом" : "дней с дождём"], ...w.night ? [[`${sign(w.night[m])} / ${sign(w.day[m])}`, "ночь и день"]] : []),
+    return { title: w.city && !name ? "Погода: " + w.city : title, body: [spot && spot[1] && !w.city ? dim(spot[1]) : null, el("div", { className: "chips" }, pick), stats([sign(w.t[m]), "в среднем"], [`${wets[m]}%`, w.snow[m] > w.rain[m] ? "дней со снегом" : "дней с дождём"], ...w.night ? [[`${sign(w.night[m])} / ${sign(w.day[m])}`, "ночь и день"]] : []),
       h3("Что это значит для поста"), ...meaning(w, m).map(t => el("p", { textContent: t })), rad > 0 && w.dirty && w.dirty[m] >= 5 ? note("Первый дождь после долгой суши смывает с крыш и дорог радиоактивную пыль. Лучше переждать.") : null,
       h3("Дождь или снег, % дней"), bars(wets.map((n, i) => [n, MON[i], i === m]), top, "% дней"), h3("Температура по месяцам"), el("div", { className: "temps" }, ...w.t.map((n, i) => el("div", { className: i === m ? "on" : "" }, el("b", { textContent: sign(n) }), el("span", { textContent: MON[i] })))), dim("Это обычная погода месяца, а не прогноз на день.")] };
   };
+  return view;
 };
 $("bWeather").onclick = () => { if (wx.on) { close(); weatherOff(); } else { close(); weatherSheet(); } };
