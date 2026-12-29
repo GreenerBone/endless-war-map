@@ -69,7 +69,10 @@ function redraw() {
 function backButton() { if (!tg || !tg.BackButton || !tg.isVersionAtLeast("6.1")) return; const on = !!A && (tab !== "map" || !$("sheet").hidden && !editing || stack.length > 0); on ? tg.BackButton.show() : tg.BackButton.hide(); }
 const reload = async () => { await loadApp(); redraw(); };
 const outside = url => { if (tg && tg.openTelegramLink && url.startsWith("https://t.me/")) tg.openTelegramLink(url); else window.open(url, "_blank", "noopener"); };
-const toBot = what => outside(`https://t.me/${A.bot}?start=${what}`);
+async function toBot(what, b) { // бот сам шлёт экран в личку; не вышло - по ссылке, там Telegram попросит "Старт"
+  b.disabled = true; let ok = false; try { ok = (await ask("", JSON.stringify({ do: "show", what })))[0] === 200; } catch { /* нет связи */ } b.disabled = false;
+  outside(`https://t.me/${A.bot}${ok ? "" : `?start=${{ card: "profile", look: "profile" }[what] || what}`}`); if (ok && tg && tg.initData) tg.close();
+}
 
 // ---------- части страниц ----------
 const plural = (n, one, few, many) => { const k = n % 100, d = k % 10; return k > 10 && k < 20 ? many : d === 1 ? one : d > 1 && d < 5 ? few : many; };
@@ -158,7 +161,7 @@ function viewPics(list, i, link) { // фото и видео на весь эк�
 function meView() {
   const m = A.me, list = myChars(), top = Math.max(1, ...m.days), first = list.find(c => c.ava) || list[0];
   return { title: "", body: [
-    el("div", { className: "who" }, first ? ava({ ...first, name: m.name.replace("@", "") || "?" }, true) : ava({ name: m.name.replace("@", "") || "?", f: "" }, true), el("span", { className: "t" }, el("b", { textContent: m.name }), m.since ? el("em", { textContent: "в РП с " + m.since }) : null, m.tag ? tagged("тег: " + m.tag.t) : null), bt("Карточка", () => toBot("profile"))),
+    el("div", { className: "who" }, first ? ava({ ...first, name: m.name.replace("@", "") || "?" }, true) : ava({ name: m.name.replace("@", "") || "?", f: "" }, true), el("span", { className: "t" }, el("b", { textContent: m.name }), m.since ? el("em", { textContent: "в РП с " + m.since }) : null, m.tag ? tagged("тег: " + m.tag.t) : null), bt("Карточка", e => toBot("card", e.currentTarget))),
     A.test ? note("Вкладки пока видишь только ты. Открыть всем: команда /map в личке с ботом.") : null,
     stats([m.quota ? `${m.week}/${m.quota}` : m.week, "постов за неделю"], [m.debts.length, m.debts.length === 1 ? "ждёт ответа" : "ждут ответа", m.debts.length], [m.ach, plural(m.ach, "ачивка", "ачивки", "ачивок")]),
     m.rest ? note("Рест: " + m.rest) : null,
@@ -167,7 +170,7 @@ function meView() {
     h3("Мои персонажи"), ...list.map(c => charLine(c, [c.f, (spotOf(c.id) || {}).name || "места нет"].join(", "), more())), ...list.length ? [] : [dim("Персонажей пока нет. Создай первого: это анкета из пяти коротких страниц.")],
     ...A.news.map(n => line(ava({ name: n || "?", f: "" }), n, "анкета на проверке")),
     bt(draftName() ? `Дописать анкету: ${draftName()}` : "Создать персонажа", () => newAnketa(), list.length ? "wide" : "wide on"),
-    el("div", { className: "two" }, bt(m.rest ? "Мой рест" : "Взять рест", () => toBot("rest")), bt("Ачивки", () => toBot("ach")), bt("Оформление", () => toBot("profile")), bt("Все персонажи", () => push(charsView)))] };
+    el("div", { className: "two" }, bt(m.rest ? "Мой рест" : "Взять рест", e => toBot("rest", e.currentTarget)), bt("Ачивки", e => toBot("ach", e.currentTarget)), bt("Оформление", e => toBot("look", e.currentTarget)), bt("Все персонажи", () => push(charsView)))] };
 }
 function bars(list, top, what) { // [[число, подпись, выделить]]
   return el("div", { className: "bars" }, ...list.map(([n, t, on]) => { const b = el("div", { title: `${n} ${what}` }, t ? el("b", { textContent: n }) : null, el("i", { className: on ? "on" : "", style: `height:${Math.max(n ? 6 : 2, Math.round(n / top * 64))}px` }), t ? el("span", { textContent: t }) : null); b.setAttribute("aria-label", `${t} ${n} ${what}`); return b; }));
