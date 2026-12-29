@@ -98,10 +98,11 @@ async function place(at, it, town) { // it - объект админов, town -
   const rad = radLevel(radCell(...at), has("rad")), sky = skyAt(at);
   const zone = far && (f ? f.name : (areas.find(a => a.name) || {}).name || (has("rad") ? "Радиация" : has("anarchy") ? "Анархия, руины" : deep > 0 ? "Море" : "Ничья земля"));
   const owner = info(square(f ? f.color : "#5d6b77"), "Чья земля", f ? f.name + " ›" : has("anarchy") ? "анархия" : "ничья");
-  const me = { at, name: it ? it.name || KINDS[it.t][1] : own ? own.name : "точка на карте" }, ask = ends.a && !ends.b;
+  const me = { at, name: it ? it.name || KINDS[it.t][1] : own ? own.name : "точка на карте" };
+  if (oneEnd() && dist((ends.a || ends.b).at, at) >= 1) return setEnd(ends.a ? "b" : "a", me); // вторая точка: нажал - сразу путь
   const b = (t, fn, on) => { const x = bt(t, fn, on ? "on" : ""); x.style.flex = 1; return x; };
   sheet(el("h2", { textContent: it ? it.name || (it.t === "terr" && f ? f.name : KINDS[it.t][1]) : own ? own.name : zone || "Точка на карте" }),
-    el("div", { className: "row", style: "margin:10px 0" }, b("🧭 Отсюда", () => setEnd("a", me), !ask), b(ask ? "🏁 Маршрут сюда" : "🏁 Сюда", () => setEnd("b", me), ask), ask ? null : b("🔗 Ссылка", () => share(at))),
+    el("div", { className: "row", style: "margin:10px 0" }, b("🧭 Отсюда", () => setEnd("a", me), true), b("🏁 Сюда", () => setEnd("b", me)), b("🔗 Ссылка", () => share(at))),
     ends.a && ends.b ? el("div", { className: "row", style: "margin:8px 0" }, b("➕ Заехать сюда по пути", () => addVia(me), true)) : null,
     it && it.state ? info(square(STATES[it.state] || STATES["не решено"]), "Состояние", it.state) : null,
     it || own ? el("p", { className: "dim", textContent: it ? KINDS[it.t][1] + (D.factions[it.f] ? ", " + D.factions[it.f].name : "") : (RUINS[own.c] === "деревня" ? "Старая деревня" : "Старый город") + ", развалины" }) : null,
@@ -448,7 +449,7 @@ function nights(w, day, from, to, want = 0, pins = []) { // лучший наб�
   return null;
 }
 const oneEnd = () => !ends.a !== !ends.b; // первая точка есть, ждём вторую
-function wayHint() { return ends.a && !ends.b ? `Откуда: ${ends.a.name}. Нажми на карте, куда, или найди поиском` : ends.b && !ends.a ? `Куда: ${ends.b.name}. Нажми на карте, откуда, или найди поиском` : ""; }
+function wayHint() { return ends.a && !ends.b ? `Откуда: ${ends.a.name}. Нажми на карте, куда, и я построю путь` : ends.b && !ends.a ? `Куда: ${ends.b.name}. Нажми на карте, откуда, и я построю путь` : ""; }
 function drawWay(pts, beds, bad = []) {
   for (const p of wayPins) p.remove(); wayPins = [];
   map.getSource("way").setData(fc(pts ? [feat("LineString", pts, {}), ...bad.map(l => feat("LineString", l, { risk: 1 }))] : []));
