@@ -12,7 +12,10 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 button.bad{color:#ff8f85}
 #hint{position:absolute;top:64px;left:12px;right:68px;width:fit-content;max-width:420px;background:var(--hot);color:#17212b;border-radius:10px;padding:8px 12px;font-size:14px}
 #sheet{position:absolute;z-index:3;left:0;right:0;bottom:0;max-height:52%;overflow:auto;background:var(--bg);border-top:1px solid var(--line);border-radius:16px 16px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
-#bClose{position:sticky;float:right;top:0;width:38px;min-height:38px;padding:0;z-index:2}
+#grip{position:sticky;top:-16px;z-index:2;height:28px;margin:-16px -16px 0;background:var(--bg);cursor:grab;touch-action:none}
+#grip::after{content:"";position:absolute;left:50%;top:10px;width:48px;height:5px;margin-left:-24px;border-radius:3px;background:#5d6b77}
+#hint button{margin:6px 0 2px 10px;min-height:36px}
+#bClose{position:sticky;float:right;top:12px;width:38px;min-height:38px;padding:0;z-index:2}
 h2{font-size:18px;margin:4px 48px 8px 0;min-height:30px;overflow-wrap:anywhere}
 h3{font-size:13px;color:var(--dim);font-weight:600;margin:16px 0 6px}
 p{margin:6px 0;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -149,3 +152,4 @@ select.chip.on{background:var(--hot);border-color:var(--hot);color:#17212b}
 input[type=search]{width:100%;font-size:16px;font-family:inherit;color:var(--text);background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
 @media(min-width:760px){.app #sheet{bottom:auto;max-height:calc(100% - var(--nav) - 50px)}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+@media(min-width:760px){#grip{display:none}#bClose{top:0}}

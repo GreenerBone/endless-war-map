@@ -399,7 +399,7 @@ function onTap(e) {
   if (wx.on) { hereAt(near(e)); return push(weatherView(near(e))); }
   if (!editing) {
     const h = map.queryRenderedFeatures(box(e.point), { layers: map.getLayer("who") ? ["who", "plants-many"] : ["plants-many"] })[0];
-    if (h && h.layer.id === "who") return tapWho(h);
+    if (h && h.layer.id === "who") return oneEnd() ? place(h.geometry.coordinates) : tapWho(h);
     if (h) return map.easeTo({ center: h.geometry.coordinates, zoom: Math.min(6.2, map.getZoom() + 2) });
   }
   const see = (layers, exact) => map.queryRenderedFeatures(exact ? e.point : box(e.point), { layers });
@@ -415,8 +415,19 @@ function onTap(e) {
 
 // ---------- окно снизу ----------
 function el(tag, props = {}, ...kids) { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter(k => k != null)); return n; }
-function sheet(...kids) { onWay = false; $("body").inert = false; $("body").replaceChildren(...kids.filter(k => k != null)); $("sheet").hidden = false; $("sheet").scrollTop = 0; }
-function hint(t) { $("hint").textContent = t || ""; $("hint").hidden = !t; }
+const PEEK = 142; // столько видно у свёрнутого окна: название и кнопки маршрута
+const tall = {}; let sheetKind = ""; // высоту, выбранную пальцем, помним отдельно для места и для пути
+function setTall(h) { $("sheet").style.maxHeight = h ? h + "px" : ""; tall[sheetKind] = h; }
+function keepTall(kind) { sheetKind = kind; setTall(tall[kind] || 0); }
+{ // ручка сверху: тянуть или просто нажать
+  const g = $("grip"), s = $("sheet"), flip = () => setTall(s.offsetHeight > PEEK + 4 ? PEEK : 0); let y0 = null, h0 = 0, went = false;
+  g.onpointerdown = e => { y0 = e.clientY; h0 = s.offsetHeight; went = false; g.setPointerCapture(e.pointerId); };
+  g.onpointermove = e => { if (y0 === null) return; const d = y0 - e.clientY; if (Math.abs(d) > 5) went = true; if (went) setTall(Math.max(PEEK, Math.min(innerHeight - parseFloat(getComputedStyle(s).bottom) - 70, h0 + d))); };
+  g.onpointerup = () => { if (y0 === null) return; y0 = null; if (!went) flip(); else if (s.offsetHeight < PEEK + 50) setTall(PEEK); }; g.onpointercancel = () => { y0 = null; };
+  g.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flip(); } };
+}
+function sheet(...kids) { onWay = false; sheetKind = ""; setTall(0); $("body").inert = false; $("body").replaceChildren(...kids.filter(k => k != null)); $("sheet").hidden = false; $("sheet").scrollTop = 0; }
+function hint(t) { $("hint").textContent = t || ""; $("hint").hidden = !t; if (t && t === wayHint()) $("hint").append(bt("Отмена", dropWay)); }
 function close() {
   $("sheet").hidden = true; $("body").inert = false; tool = sel = vert = null; asked++; hereAt(null); glow(""); showGhosts(); for (const k of ["oldroad", "oldrail"]) showLayer(k);
   hint(editing ? "Нажми на объект, чтобы изменить" : wayHint()); renderEdit();
@@ -683,7 +694,7 @@ function versionSheet(e) {
     row(bt("Назад", historySheet), e.has && e.rev !== rev ? bt("Показать и вернуть", show, "on") : null));
 }
 $("bLayers").onclick = () => { close(); layersSheet(); };
-$("bClose").onclick = () => { const back = way && !onWay && !editing; close(); if (back) wayView(); else if (!editing) dropWay(); };
+$("bClose").onclick = () => { const back = way && !onWay && !editing; close(); if (back) wayView(); else if (!editing && !oneEnd()) dropWay(); };
 $("bFind").onclick = () => { close(); findSheet(); };
 $("bSave").onclick = saveMap;
 $("bEdit").onclick = () => { if (editing && $("sheet").hidden) return editSheet(); editing = !editing; dropWay(); if (editing && !(began && dirty)) began = { at: Date.now(), map: clone(D) }; $("bEdit").classList.toggle("on", editing); $("bUndo").hidden = !editing || !undo.length; editing ? editSheet() : close(); render(); };

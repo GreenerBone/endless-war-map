@@ -101,6 +101,8 @@ async function place(at, it, town) { // it - объект админов, town -
   const me = { at, name: it ? it.name || KINDS[it.t][1] : own ? own.name : "точка на карте" }, ask = ends.a && !ends.b;
   const b = (t, fn, on) => { const x = bt(t, fn, on ? "on" : ""); x.style.flex = 1; return x; };
   sheet(el("h2", { textContent: it ? it.name || (it.t === "terr" && f ? f.name : KINDS[it.t][1]) : own ? own.name : zone || "Точка на карте" }),
+    el("div", { className: "row", style: "margin:10px 0" }, b("🧭 Отсюда", () => setEnd("a", me), !ask), b(ask ? "🏁 Маршрут сюда" : "🏁 Сюда", () => setEnd("b", me), ask), ask ? null : b("🔗 Ссылка", () => share(at))),
+    ends.a && ends.b ? el("div", { className: "row", style: "margin:8px 0" }, b("➕ Заехать сюда по пути", () => addVia(me), true)) : null,
     it && it.state ? info(square(STATES[it.state] || STATES["не решено"]), "Состояние", it.state) : null,
     it || own ? el("p", { className: "dim", textContent: it ? KINDS[it.t][1] + (D.factions[it.f] ? ", " + D.factions[it.f].name : "") : (RUINS[own.c] === "деревня" ? "Старая деревня" : "Старый город") + ", развалины" }) : null,
     f ? el("button", { className: "st", onclick: () => { close(); factionsView(fk); } }, ...owner.childNodes) : deep > 0 && !has("anarchy") ? null : owner,
@@ -109,11 +111,9 @@ async function place(at, it, town) { // it - объект админов, town -
     info(rad ? square(LEVELS[rad][2]) : "☢️", "Радиация", LEVELS[rad][0], rad ? LEVELS[rad][1] : null), info(sky.n ? "🚫" : "☁️", "Небо", SKY[sky.n][0].toLowerCase(), sky.n ? (sky.name ? sky.name + ", " : "") + SKY[sky.n][1] : null), has("mines") ? info("💥", "Минное поле", "да") : null,
     !own && !it && near ? info("🏚", "Старый город рядом", `${near.name}, ${Math.round(near.km)} км`) : null,
     next && next.km < 500 ? info("📍", "Ближайшее", `${next.i.name || KINDS[next.i.t][1]}, ${Math.round(next.km)} км`) : null,
-    el("div", { className: "row", style: "margin-top:12px" }, b("🧭 Отсюда", () => setEnd("a", me), !ask), b("🏁 Сюда", () => setEnd("b", me), ask), b("🔗 Ссылка", () => share(at))),
-    ends.a && ends.b ? el("div", { className: "row", style: "margin-top:8px" }, b("➕ Заехать сюда по пути", () => addVia(me), true)) : null,
     it && it.note ? el("p", { style: "margin-top:12px", textContent: it.note }) : null, ...placeMore(at, it ? it.name : own ? own.name : ""),
     ...areas.filter(a => a.note || a.name).flatMap(a => [el("h3", { textContent: a.name || a.t === "terr" && D.factions[a.f] && D.factions[a.f].name || KINDS[a.t][1] }), a.note ? el("p", { textContent: a.note }) : null]));
-  hint(wayHint()); lift(at);
+  keepTall("place"); hint(wayHint()); lift(at);
 }
 async function share([lon, lat]) { // только координаты: в адресе у админа лежит ключ, ему в ссылку нельзя
   const url = `${location.origin}${location.pathname}#p=${lat.toFixed(4)},${(((lon + 180) % 360 + 360) % 360 - 180).toFixed(4)}`;
@@ -447,6 +447,7 @@ function nights(w, day, from, to, want = 0, pins = []) { // лучший наб�
   }
   return null;
 }
+const oneEnd = () => !ends.a !== !ends.b; // первая точка есть, ждём вторую
 function wayHint() { return ends.a && !ends.b ? `Откуда: ${ends.a.name}. Нажми на карте, куда, или найди поиском` : ends.b && !ends.a ? `Куда: ${ends.b.name}. Нажми на карте, откуда, или найди поиском` : ""; }
 function drawWay(pts, beds, bad = []) {
   for (const p of wayPins) p.remove(); wayPins = [];
@@ -511,7 +512,7 @@ function wayView(m = mode, fit) {
     stops.length ? el("h3", { textContent: "Где сесть и заправиться" }) : null, stops.length ? el("p", { className: "dim", textContent: "Топлива там нет, его надо завезти заранее" }) : null, ...stops.map(p => info("⛽", p.name, km(p.k), `${km(p.leg)} без посадки${m === "plane" ? ", нужна полоса" : ""}${whose(p)}`)),
     show.length ? el("h3", { textContent: "Где переночевать" }) : null, show.length ? el("p", { className: "dim", textContent: "Лучшее место на каждую ночь, если выезжать в 8:00. Нажми, чтобы выбрать другое" }) : null, show.length && DAY[m] ? counter(m) : null, ...show.flatMap((p, i) => night(p, i, m)),
     beds.length > show.length ? el("p", { className: "dim", textContent: `И ещё ${beds.length - show.length}` }) : null, ...dangers(m, w));
-  onWay = true; if (!fit) return;
+  onWay = true; keepTall("way"); if (!fit) return;
   const b = new maplibregl.LngLatBounds(); for (const p of w.pts) b.extend(p);
   const wide = innerWidth >= 760; map.fitBounds(b, { maxZoom: 9, padding: { top: 70, left: 30, right: wide ? 430 : 60, bottom: wide ? 40 : $("sheet").offsetHeight + 25 } });
 }
