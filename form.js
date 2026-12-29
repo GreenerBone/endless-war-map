@@ -46,11 +46,11 @@ let picked = -1;
 function photoStep() {
   const at = F.pics.findIndex(x => x.t === "photo"), c = F.id && charBy(F.id), face = c && c.ava ? F.pics.findIndex(x => x.v === c.ava.v) : at;
   const tiles = F.pics.map((x, i) => { const b = thumb(x, () => { picked = picked === i ? -1 : i; keepY(); }); b.classList.toggle("on", i === picked); if (i === (face < 0 ? at : face)) b.append(el("span", { className: "play", textContent: "аватар" })); b.setAttribute("aria-label", `Фото ${i + 1}, что с ним сделать`); return b; });
-  const add = el("button", { className: "art add", onclick: () => choose(-1) }, svg("M12 5v14M5 12h14", 26), el("span", { textContent: `до ${MB} МБ` })); add.setAttribute("aria-label", `Добавить фото, до ${MB} МБ`);
+  const add = el("button", { className: "art add", onclick: () => choose(-1) }, svg("M12 5v14M5 12h14", 26), el("span", { textContent: `до ${MB} МБ` })); add.setAttribute("aria-label", `Добавить фото или видео, до ${MB} МБ`);
   const x = F.pics[picked], move = d => { const [y] = F.pics.splice(picked, 1); F.pics.splice(picked += d, 0, y); saveDraft(); keepY(); };
-  return [h3(`Фото и видео: ${F.pics.length}`), el("div", { className: "arts wrap" }, ...tiles, F.pics.length < MOST ? add : null), dim(F.pics.length ? "Нажми на фото, чтобы заменить, передвинуть или убрать." : "Добавь арты персонажа. Можно и без них."),
-    x ? el("div", { className: "card acts" }, dim(`${x.t === "photo" ? "Фото" : "Видео"} ${picked + 1}`), bt("Посмотреть целиком", () => viewPics(F.pics, picked)), bt("Заменить на другое фото", () => choose(picked)), F.id && x.t === "photo" && F.wasPics.some(y => y.v === x.v) && picked !== face ? bt("Сделать аватаром", async e => { if (await act({ do: "ava", id: F.id, v: x.v }, e.currentTarget)) keepY(); }) : null,
-      picked ? bt("Передвинуть левее", () => move(-1)) : null, picked < F.pics.length - 1 ? bt("Передвинуть правее", () => move(1)) : null, bt("Убрать", () => { F.pics.splice(picked, 1); picked = -1; saveDraft(); keepY(); }, "bad")) : null, dim(`Видео добавляется через бота: пришли его боту в личку, тоже до ${MB} МБ.`)];
+  return [h3(`Фото и видео: ${F.pics.length}`), el("div", { className: "arts wrap" }, ...tiles, F.pics.length < MOST ? add : null), dim(F.pics.length ? "Нажми на фото или видео, чтобы заменить, передвинуть или убрать." : "Добавь арты персонажа, фото или видео. Можно и без них."),
+    x ? el("div", { className: "card acts" }, dim(`${x.t === "photo" ? "Фото" : "Видео"} ${picked + 1}`), bt("Посмотреть целиком", () => viewPics(F.pics, picked)), bt("Заменить на другое", () => choose(picked)), F.id && x.t === "photo" && F.wasPics.some(y => y.v === x.v) && A.mine.includes(F.id) ? bt(picked === face ? "Подвинуть аватар" : "Сделать аватаром", () => push(avaView(F.id, x.v))) : null,
+      picked ? bt("Передвинуть левее", () => move(-1)) : null, picked < F.pics.length - 1 ? bt("Передвинуть правее", () => move(1)) : null, bt("Убрать", () => { F.pics.splice(picked, 1); picked = -1; saveDraft(); keepY(); }, "bad")) : null];
 }
 const keepY = () => { stack[stack.length - 1].y = $("page").scrollTop; redraw(); };
 async function shrink(file) { // телефон ужимает сам: быстрее уйдёт и не займёт память бота
@@ -59,13 +59,14 @@ async function shrink(file) { // телефон ужимает сам: быст�
   g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height); const b = await new Promise(r => c.toBlob(r, "image/jpeg", .88)); if (!b) throw Error("картинка"); c.width = c.height = 0; return b;
 }
 function choose(at) { // at - какое заменить, -1 - добавить
-  const f = el("input", { type: "file", accept: "image/*", multiple: at < 0 }), form = F;
+  const f = el("input", { type: "file", accept: "image/*,video/mp4,video/quicktime", multiple: at < 0 }), form = F;
   f.onchange = async () => {
     const files = [...f.files].slice(0, at < 0 ? MOST - form.pics.length : 1); let n = 0, bad = "";
     for (const file of files) { // по одному: так и связи, и памяти телефона легче
-      n++; if (file.size > MB * 1048576) { bad = `Фото больше ${MB} МБ не взял. Выбери поменьше`; continue; }
-      say(`Загружаю фото ${n} из ${files.length}...`, 90000);
-      try { const b = await shrink(file), [code, j] = await ask("/photo", b, "image/jpeg"); if (code !== 200) { bad = j.error || "Фото не загрузилось"; break; } const x = { ...j, url: URL.createObjectURL(b) }; at < 0 ? form.pics.push(x) : form.pics.splice(at, 1, x); if (F === form) saveDraft(); } catch { bad = "Фото не загрузилось. Проверь интернет или выбери другое"; }
+      const film = /^video/.test(file.type) || /\.(mp4|m4v|mov)$/i.test(file.name), what = film ? "видео" : "фото"; n++;
+      if (file.size > MB * 1048576) { bad = `${film ? "Видео" : "Фото"} больше ${MB} МБ не взял. Выбери поменьше`; continue; }
+      say(`Загружаю ${what}${files.length > 1 ? `, ${n} из ${files.length}` : ""}...${film ? " Это может занять пару минут" : ""}`, 300000);
+      try { const b = film ? file : await shrink(file), [code, j] = await ask("/photo", b, film ? "video/mp4" : "image/jpeg"); if (code !== 200) { bad = j.error || `Не загрузилось ${what}`; break; } const x = { ...j, url: URL.createObjectURL(b) }; at < 0 ? form.pics.push(x) : form.pics.splice(at, 1, x); if (F === form) saveDraft(); } catch { bad = `Не загрузилось ${what}. Проверь интернет или выбери другое`; }
     }
     say(bad || "Готово", bad ? 7000 : 1500); if (F === form && tab !== "map" && F.step === 0) keepY();
   };

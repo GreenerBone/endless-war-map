@@ -14,7 +14,7 @@ const TABS = () => A && !mine() ? ["map", "chars", "world", "join"] : ["map", "s
 
 // ---------- связь ----------
 async function ask(path, body, type = "application/json") {
-  const r = await fetch(APP + path, { method: body ? "POST" : "GET", headers: { ...INIT && { "X-Init": INIT }, ...body && { "Content-Type": type } }, body, signal: AbortSignal.timeout(body ? 90000 : 15000) });
+  const r = await fetch(APP + path, { method: body ? "POST" : "GET", headers: { ...INIT && { "X-Init": INIT }, ...body && { "Content-Type": type } }, body, signal: AbortSignal.timeout(type === "video/mp4" ? 300000 : body ? 90000 : 15000) });
   return [r.status, await r.json()];
 }
 let loading = null;
@@ -82,7 +82,7 @@ function facKey(name) { // в боте фракция записана слов�
   const n = low(name); if (!n) return ""; const same_ = Object.keys(D.factions).find(k => low(D.factions[k].name) === n); return same_ || Object.keys(ALIAS).find(k => D.factions[k] && ALIAS[k].test(n)) || "";
 }
 const facColor = name => color(facKey(name));
-const picUrl = (x, small) => `${APP}/pic?${new URLSearchParams({ t: x.t, i: x.i, v: x.v, ...small && { s: 1 } })}`;
+const picUrl = (x, small) => `${APP}/pic?${new URLSearchParams({ t: x.t, i: x.i, v: x.v, ...small && { s: 1 }, ...small && x.c && { c: x.c, k: x.k } })}`; // c - как поставлен аватар, k - подпись бота
 function ava(c, big) { // буква на цвете фракции, поверх - фото, если оно есть
   const box = el("span", { className: "ava" + (big ? " big" : ""), style: `background:${facColor(c.f)}` }, [...(c.name || "?")][0].toUpperCase());
   if (c.ava) { const i = el("img", { loading: "lazy", decoding: "async", alt: "" }); i.onerror = () => i.remove(); i.src = picUrl(c.ava, true); box.append(i); }
@@ -136,8 +136,26 @@ function charView(id) {
       p && (p.pics.length || p.more) ? [h3(p.pics.length ? `Арты: ${p.pics.length}` : "Арты"), p.pics.length ? el("div", { className: "arts" }, ...p.pics.map((x, i) => thumb(x, () => viewPics(p.pics, i, p.link)))) : dim("Ищу фото в канале...")] : null,
       p && p.by ? dim("Чей: " + p.by) : null,
       el("div", { className: "two" }, at ? bt("На карте", () => toMap(() => showSpot(id))) : null, own ? bt(at ? "Переставить" : "Поставить на карту", () => toMap(() => putMode(id))) : null, own && at ? bt("Убрать с карты", async e => { if (await act({ do: "where", id }, e.currentTarget)) redraw(); }) : null,
-        p && p.link ? bt("Анкета в канале", () => outside(p.link)) : null, p && mine() && (own || A.can) ? bt("Изменить", () => editAnketa(id), "on") : null, own && !req ? bt("Искать сорола", () => push(sorolForm({ id }))) : null, req && !req.my ? bt("Откликнуться", () => push(replyView(req.id)), "on") : null)] };
+        p && p.link ? bt("Анкета в канале", () => outside(p.link)) : null, p && mine() && (own || A.can) ? bt("Изменить", () => editAnketa(id), "on") : null, own && p && p.pics.some(x => x.t === "photo") ? bt("Аватар", () => push(avaView(id))) : null, own && !req ? bt("Искать сорола", () => push(sorolForm({ id }))) : null, req && !req.my ? bt("Откликнуться", () => push(replyView(req.id)), "on") : null)] };
   };
+}
+function avaView(id, v) { // какое фото и какая его часть попадёт в кружок
+  const c = charBy(id), list = ((pages.get(id) || {}).pics || []).filter(x => x.t === "photo"); let x = list.find(y => y.v === (v || c.ava && c.ava.v)) || list[0];
+  const start = () => c.ava && c.ava.v === x.v && c.ava.c ? c.ava.c.split(",").map(Number) : [.5, .5, 1]; let [px, py, k] = start(); // середина кружка и доля короткой стороны
+  const im = el("img", { alt: "", draggable: false }), box = el("div", { className: "crop" }, im), zoom = el("input", { type: "range", min: 1, max: 5, step: .01 }); zoom.setAttribute("aria-label", "Приблизить"); box.setAttribute("aria-label", "Фото в кружке, двигай пальцем");
+  const size = () => { const w = im.naturalWidth || 1, h = im.naturalHeight || 1, n = 100 / (Math.min(w, h) * k); return [w * n, h * n]; }; // в процентах от кружка
+  const fit = () => { k = Math.max(.2, Math.min(1, k)); const [w, h] = size(); px = Math.max(50 / w, Math.min(1 - 50 / w, px)); py = Math.max(50 / h, Math.min(1 - 50 / h, py)); Object.assign(im.style, { width: w + "%", height: h + "%", left: 50 - px * w + "%", top: 50 - py * h + "%" }); zoom.value = 1 / k; };
+  const on = new Map(), gap = () => { const [a, b] = [...on.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
+  box.onpointerdown = e => { on.set(e.pointerId, [e.clientX, e.clientY]); box.setPointerCapture(e.pointerId); };
+  box.onpointermove = e => {
+    const was = on.get(e.pointerId); if (!was) return; const g = on.size === 2 ? gap() : 0, [w, h] = size(), n = box.clientWidth / 100; on.set(e.pointerId, [e.clientX, e.clientY]);
+    px -= (e.clientX - was[0]) / on.size / (w * n); py -= (e.clientY - was[1]) / on.size / (h * n); if (g && gap()) k *= g / gap(); fit();
+  };
+  box.onpointerup = box.onpointercancel = e => on.delete(e.pointerId); box.onwheel = e => { e.preventDefault(); k *= e.deltaY > 0 ? 1.08 : .92; fit(); }; zoom.oninput = () => { k = 1 / zoom.value; fit(); };
+  const save = bt("Сохранить", async e => { if (await act({ do: "ava", id, v: x.v, crop: [px, py, k].map(n => +n.toFixed(3)) }, e.currentTarget)) back(); }, "on"), tiles = el("div", { className: "arts" });
+  const pick = () => { im.style.visibility = "hidden"; save.disabled = true; im.src = picUrl(x); tiles.replaceChildren(...list.map(y => { const b = thumb(y, () => { if (y === x) return; x = y; [px, py, k] = start(); pick(); }); b.classList.toggle("on", y === x); b.setAttribute("aria-label", "Взять это фото"); return b; })); };
+  im.onload = () => { im.style.visibility = ""; save.disabled = false; fit(); }; im.onerror = () => say("Фото не загрузилось. Проверь интернет"); if (x) pick();
+  return () => ({ title: "Аватар: " + c.name, body: x ? [box, el("label", { className: "zoom" }, dim("Приблизить"), zoom), dim("Двигай фото пальцем или мышкой. Так его увидят на карте и в списках."), list.length > 1 ? [h3("Какое фото"), tiles] : null] : [dim("У персонажа пока нет фото.")], foot: x ? [bt("Отмена", back), save] : null });
 }
 const redrawIf = id => { const t = stack[stack.length - 1]; if (tab !== "map" && t && t.char === id || t && tab !== "map" && !$("page").querySelector("input,textarea,select")) { t.y = $("page").scrollTop; redraw(); } };
 const ankView = id => () => { const p = pages.get(id), c = charBy(id); return { title: "Анкета: " + c.name, body: [...Object.entries(p.fields).filter(([, v]) => v).map(([k, v]) => el("div", { className: "field" }, el("em", { textContent: k }), el("p", { textContent: v }))), p.link ? bt("Открыть в канале", () => outside(p.link)) : null] }; };
@@ -151,7 +169,7 @@ function viewPics(list, i, link) { // фото и видео на весь эк�
   closeViewer(); const x = list[i], box = el("div", { className: "big" }), v = $("viewer"), step = d => { const n = i + d; if (list[n]) viewPics(list, n, link); };
   const fail = () => box.replaceChildren(el("p", { textContent: x.t === "photo" ? "Фото не загрузилось." : "Видео здесь не открыть: оно слишком большое." }), link ? bt("Открыть в канале", () => outside(link), "on") : "");
   if (x.t === "photo") { const im = el("img", { alt: "" }); im.onerror = fail; im.src = x.url || picUrl(x); box.append(im); }
-  else { box.append(el("p", { textContent: "Загружаю видео..." })); fetch(picUrl(x), { signal: AbortSignal.timeout(120000) }).then(r => { if (!r.ok) throw 0; return r.blob(); }).then(b => { if (!box.isConnected) return; filmUrl = URL.createObjectURL(b); box.replaceChildren(el("video", { src: filmUrl, controls: true, playsInline: true, autoplay: true })); }).catch(fail); } // целиком: иначе айфон его не играет
+  else { box.append(el("p", { textContent: "Загружаю видео..." })); fetch(x.url || picUrl(x), { signal: AbortSignal.timeout(120000) }).then(r => { if (!r.ok) throw 0; return r.blob(); }).then(b => { if (!box.isConnected) return; filmUrl = URL.createObjectURL(b); box.replaceChildren(el("video", { src: filmUrl, controls: true, playsInline: true, autoplay: true })); }).catch(fail); } // целиком: иначе айфон его не играет
   let from = null; box.ontouchstart = e => { from = e.touches.length === 1 ? e.touches[0].clientX : null; }; box.ontouchend = e => { if (from === null || x.t !== "photo") return; const d = e.changedTouches[0].clientX - from; if (Math.abs(d) > 60) step(d < 0 ? 1 : -1); };
   const shut = bt("✕", closeViewer, "shut"); shut.setAttribute("aria-label", "Закрыть"); const l = bt("‹", () => step(-1)), r = bt("›", () => step(1)); l.setAttribute("aria-label", "Предыдущее"); r.setAttribute("aria-label", "Следующее"); l.disabled = !i; r.disabled = i === list.length - 1;
   v.replaceChildren(box, shut, ...list.length > 1 ? [el("div", { className: "turn" }, l, el("span", { textContent: `${i + 1} из ${list.length}` }), r)] : []); v.hidden = false; if (tg && tg.BackButton && tg.isVersionAtLeast("6.1")) tg.BackButton.show();
@@ -234,19 +252,19 @@ function joinView() {
 
 // ---------- кто где ----------
 let putFor = 0;
-const faces = new Map(); // фото для меток: "" - грузится или не вышло, тогда на метке буква
+const faceKey = c => c.ava ? c.ava.k || c.ava.v : "", faces = new Map(); // фото для меток: "" - грузится или не вышло, тогда на метке буква
 async function loadFaces(list) {
-  const need = [...new Map(list.filter(([c]) => c.ava && !faces.has(c.ava.v)).map(([c]) => [c.ava.v, c.ava])).values()]; need.forEach(x => faces.set(x.v, "")); let got = false;
-  await Promise.all([0, 1, 2, 3].map(async () => { for (let x; x = need.pop();) try { // по четыре: связь на телефоне слабая
-    const im = new Image(); im.crossOrigin = "anonymous"; im.src = picUrl(x, true); await im.decode();
+  const need = [...new Map(list.filter(([c]) => c.ava && !faces.has(faceKey(c))).map(([c]) => [faceKey(c), c.ava]))]; need.forEach(([k]) => faces.set(k, "")); let got = false;
+  await Promise.all([0, 1, 2, 3].map(async () => { for (let one; one = need.pop();) try { // по четыре: связь на телефоне слабая
+    const [key_, x] = one, im = new Image(); im.crossOrigin = "anonymous"; im.src = picUrl(x, true); await im.decode();
     const n = 84, k = n / Math.min(im.naturalWidth, im.naturalHeight), w = im.naturalWidth * k, h = im.naturalHeight * k, g = el("canvas", { width: n, height: n }).getContext("2d");
-    g.beginPath(); g.arc(n / 2, n / 2, n / 2, 0, 7); g.clip(); g.drawImage(im, (n - w) / 2, (n - h) / 2, w, h); map.addImage("who:" + x.v, g.getImageData(0, 0, n, n), { pixelRatio: 3 }); faces.set(x.v, "who:" + x.v); got = true;
+    g.beginPath(); g.arc(n / 2, n / 2, n / 2, 0, 7); g.clip(); g.drawImage(im, (n - w) / 2, (n - h) / 2, w, h); map.addImage("who:" + key_, g.getImageData(0, 0, n, n), { pixelRatio: 3 }); faces.set(key_, "who:" + key_); got = true;
   } catch { /* останется буква */ } }));
   if (got) drawWho();
 }
 function drawWho() { // метки персонажей: рядом стоящие собираются в кружок с числом
   if (!A || !map || !map.getSource("terr")) return;
-  const list = Object.entries(A.where || {}).map(([id, w]) => [charBy(+id), w]).filter(([c]) => c), data = fc(list.map(([c, w]) => feat("Point", w.at, { id: c.id, p: c.ava && faces.get(c.ava.v) || "", l: c.ava && faces.get(c.ava.v) ? "" : [...c.name][0].toUpperCase(), c: facColor(c.f), o: c.idle === null || c.idle > 30 ? .5 : 1 }))); // бледнеет, если персонаж месяц не писал
+  const list = Object.entries(A.where || {}).map(([id, w]) => [charBy(+id), w]).filter(([c]) => c), data = fc(list.map(([c, w]) => feat("Point", w.at, { id: c.id, p: faces.get(faceKey(c)) || "", l: faces.get(faceKey(c)) ? "" : [...c.name][0].toUpperCase(), c: facColor(c.f), o: c.idle === null || c.idle > 30 ? .5 : 1 }))); // бледнеет, если персонаж месяц не писал
   loadFaces(list);
   if (map.getSource("who")) return map.getSource("who").setData(data);
   map.addSource("who", { type: "geojson", data, cluster: true, clusterRadius: 34, clusterMaxZoom: 13 }); const many = ["has", "point_count"], tone = ["case", many, 1, ["get", "o"]];
