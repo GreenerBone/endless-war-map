@@ -505,14 +505,14 @@ function wayView(m = mode, fit) {
     el("p", { className: "dim", textContent: `${[ends.a, ...ends.via, ends.b].map(p => p.name).join(" - ")}, ${w.legs ? "машиной до берега и кораблём" : m === "boat" ? "по воде" : stops.length ? `с посадками, до ${REACH[m]} км без заправки${w.bent ? ", в облёт опасного неба" : ""}` : REACH[m] ? w.bent ? "в облёт опасного неба" : "по прямой" : w.road > .7 ? "по старым дорогам" : w.road > .3 ? "по дорогам и бездорожью" : "по бездорожью"}${DAY[m] && beds.length ? `, примерно по ${DAY[m]} км в день` : ""}` }),
     el("div", { className: "modes" }, ...Object.entries(MODES).map(([k, [icon, title]]) => {
       const b = el("button", { className: k === m ? "on" : "", disabled: !way[k], title, onclick: () => wayView(k) }, icon, el("b", { textContent: way[k] ? lasts(k, way[k]) : "нет" })); b.setAttribute("aria-label", title); return b;
-    })),
+    })), ...dangers(m, w), el("h3", { textContent: "Остановки" }),
     ...ends.via.map((v, i) => info("📍", `${i + 1}. ${v.name}`, el("button", { textContent: "Убрать", onclick: () => { ends.via.splice(i, 1); showWay(); } }), "заехать по пути")),
     ends.via.length < 5 ? el("p", { className: "dim", textContent: "Нужно куда-то заехать? Нажми место на карте или найди поиском" }) : null,
     !way.heli ? el("p", { className: "dim", textContent: `Вертолёт сам не долетит: над водой или опасным местом ${Math.round(way.gap / 50) * 50} км без посадки, а бака хватает на ${REACH.heli}` }) : null,
     ...(w.legs || []).map(l => info(l.sea ? "🚢" : "🚗", l.sea ? "Кораблём" : "Машиной", km(l.to - l.from), l.sea ? `${Math.max(1, Math.round((l.to - l.from) / SPEED.boat / 24))} дн в море, еда и вода с собой` : port(w, l))),
     stops.length ? el("h3", { textContent: "Где сесть и заправиться" }) : null, stops.length ? el("p", { className: "dim", textContent: "Топлива там нет, его надо завезти заранее" }) : null, ...stops.map(p => info("⛽", p.name, km(p.k), `${km(p.leg)} без посадки${m === "plane" ? ", нужна полоса" : ""}${whose(p)}`)),
     show.length ? el("h3", { textContent: "Где переночевать" }) : null, show.length ? el("p", { className: "dim", textContent: "Лучшее место на каждую ночь, если выезжать в 8:00. Нажми, чтобы выбрать другое" }) : null, show.length && DAY[m] ? counter(m) : null, ...show.flatMap((p, i) => night(p, i, m)),
-    beds.length > show.length ? el("p", { className: "dim", textContent: `И ещё ${beds.length - show.length}` }) : null, ...dangers(m, w));
+    beds.length > show.length ? el("p", { className: "dim", textContent: `И ещё ${beds.length - show.length}` }) : null);
   onWay = true; keepTall("way"); if (!fit) return;
   const b = new maplibregl.LngLatBounds(); for (const p of w.pts) b.extend(p);
   const wide = innerWidth >= 760; map.fitBounds(b, { maxZoom: 9, padding: { top: 70, left: 30, right: wide ? 430 : 60, bottom: wide ? 40 : $("sheet").offsetHeight + 25 } });
