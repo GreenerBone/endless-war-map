@@ -5,13 +5,18 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Endless War - карта мира</title>
 <script>
-// Плохая связь: файл не загрузился - перезагружаем страницу (до 6 раз, готовое берётся из памяти браузера), данные просим ещё раз
-addEventListener("error", e => {
-  if (!e.target.tagName || e.target.src && e.target.src.includes("telegram.org")) return;
-  try { const n = +sessionStorage.getItem("ew-again") || 0; if (n < 6) { sessionStorage.setItem("ew-again", n + 1); setTimeout(() => location.reload(), 500); } } catch { /* хранилища нет - не зациклиться бы */ }
-}, true);
+// Плохая связь: файл не загрузился или завис - перезагружаем страницу (готовое браузер берёт из памяти), данные просим ещё раз
+const again = most => { try { const n = +sessionStorage.getItem("ew-again") || 0; if (n < most) { sessionStorage.setItem("ew-again", n + 1); location.reload(); } } catch { /* хранилища нет - не зациклиться бы */ } };
+addEventListener("error", e => { if (e.target.tagName) setTimeout(again, 500, 6); }, true);
+setTimeout(() => { if (document.readyState === "loading") again(3); }, 15000);
 { const ask = window.fetch.bind(window);
-  window.fetch = async (u, o) => { for (let n = 0; ; n++) try { return await ask(u, o); } catch (e) { if (n > 6 || o && (o.method || o.signal)) throw e; await new Promise(r => setTimeout(r, Math.min(2000, 300 * 2 ** n))); } }; }
+  window.fetch = async (u, o) => {
+    if (o && (o.method || o.signal)) return ask(u, o);
+    for (let n = 0; ; n++) { // ждём только начала ответа: большой файл на медленной связи не обрываем
+      const stop = new AbortController(), t = setTimeout(() => stop.abort(), 8000);
+      try { return await ask(u, { ...o, signal: stop.signal }); } catch (e) { if (n > 6) throw e; await new Promise(r => setTimeout(r, Math.min(2000, 300 * 2 ** n))); } finally { clearTimeout(t); }
+    }
+  }; }
 </script>
 <link rel="stylesheet" href="lib/maplibre-gl.css">
 <link rel="stylesheet" href="style.css?4">
@@ -29,7 +34,7 @@ addEventListener("error", e => {
 </div>
 <div id="hint" role="status" hidden></div>
 <section id="sheet" hidden><button id="bClose" aria-label="Закрыть">✕</button><div id="body"></div></section>
-<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="lib/telegram-web-app.js"></script>
 <script src="lib/maplibre-gl.js"></script>
 <script src="lib/topojson-client.js"></script>
 <script src="lib/clipper.js"></script>
