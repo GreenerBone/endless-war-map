@@ -69,9 +69,18 @@ function redraw() {
 function backButton() { if (!tg || !tg.BackButton || !tg.isVersionAtLeast("6.1")) return; const on = !!A && (tab !== "map" || !$("sheet").hidden && !editing || stack.length > 0); on ? tg.BackButton.show() : tg.BackButton.hide(); }
 const reload = async () => { await loadApp(); redraw(); };
 const outside = url => { if (tg && tg.openTelegramLink && url.startsWith("https://t.me/")) tg.openTelegramLink(url); else window.open(url, "_blank", "noopener"); };
-async function toBot(what, b) { // бот сам шлёт экран в личку; не вышло - по ссылке, там Telegram попросит "Старт"
-  b.disabled = true; let ok = false; try { ok = (await ask("", JSON.stringify({ do: "show", what })))[0] === 200; } catch { /* нет связи */ } b.disabled = false;
-  outside(`https://t.me/${A.bot}${ok ? "" : `?start=${{ card: "profile", look: "profile" }[what] || what}`}`); if (ok && tg && tg.initData) tg.close();
+async function letWrite() { // открыл карту из группы и "Старт" не нажимал - Telegram сам спросит разрешение на сообщения, без "Старта"
+  const u = tg && tg.initData && tg.initDataUnsafe.user; if (!u || u.allows_write_to_pm || !tg.isVersionAtLeast("6.9")) return true;
+  try { u.allows_write_to_pm = await new Promise(r => tg.requestWriteAccess(r)); } catch { return false; } return u.allows_write_to_pm;
+}
+async function toBot(what, b) { // бот сам шлёт экран в личку; ссылка со "Стартом" - только если Telegram писать так и не дал
+  b.disabled = true; let code = 0, j = {};
+  try {
+    if (!await letWrite()) return say("Без разрешения бот не сможет прислать это в личку. Нажми ещё раз и разреши", 7000);
+    for (let n = 0; n < 2 && (!n || code === 400); n++) { if (n) await wait(1200); [code, j] = await ask("", JSON.stringify({ do: "show", what })); }
+  } catch { return say("Бот не отвечает. Проверь интернет и попробуй ещё раз", 7000); } finally { b.disabled = false; }
+  if (code !== 200 && code !== 400) return say(j.error || "Не получилось. Попробуй ещё раз", 7000);
+  outside(`https://t.me/${A.bot}${code === 200 ? "" : `?start=${{ card: "profile", look: "profile" }[what] || what}`}`); if (code === 200 && tg && tg.initData) tg.close();
 }
 
 // ---------- части страниц ----------

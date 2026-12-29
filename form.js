@@ -61,7 +61,8 @@ async function shrink(file) { // телефон ужимает сам: быст�
 function choose(at) { // at - какое заменить, -1 - добавить
   const f = el("input", { type: "file", accept: "image/*,video/mp4,video/quicktime", multiple: at < 0 }), form = F;
   f.onchange = async () => {
-    const files = [...f.files].slice(0, at < 0 ? MOST - form.pics.length : 1); let n = 0, bad = "";
+    const files = [...f.files].slice(0, at < 0 ? MOST - form.pics.length : 1); let n = 0, bad = ""; if (!files.length) return;
+    if (!await letWrite()) return say("Файл идёт через личку с ботом. Нажми ещё раз и разреши ему писать", 7000);
     for (const file of files) { // по одному: так и связи, и памяти телефона легче
       const film = /^video/.test(file.type) || /\.(mp4|m4v|mov)$/i.test(file.name), what = film ? "видео" : "фото"; n++;
       if (file.size > MB * 1048576) { bad = `${film ? "Видео" : "Фото"} больше ${MB} МБ не взял. Выбери поменьше`; continue; }
