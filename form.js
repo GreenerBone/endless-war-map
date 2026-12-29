@@ -13,7 +13,7 @@ const draftName = () => { const d = readDraft(NEW); return d ? d.fields["Имя"
 function newAnketa({ f, rid, word, to } = {}) {
   if (!A.me.nick) return say("Сначала поставь себе @ник в настройках Telegram: по нему бот узнаёт, чей это персонаж", 8000);
   F = readDraft(NEW) || { key: NEW, id: 0, name: "", was: {}, wasPics: [], fields: {}, pics: [], step: 0 };
-  if (f) { const n = A.factions.find(x => facKey(x) === f); if (n) F.fields["Фракция"] = n; } if (rid) Object.assign(F, { rid, word, to }); saveDraft(); push(formView);
+  if (f) { const n = A.factions.find(x => facKey(x) === f); if (n) F.fields["Фракция"] = n; const race = { beast: "зверолюд", mut: "мутант" }[f]; if (race) { F.fields["Раса"] = race; if (!n) F.fields["Фракция"] = A.factions.find(x => /^нейтрал/i.test(x)) || ""; } } if (rid) Object.assign(F, { rid, word, to }); saveDraft(); push(formView);
 }
 async function editAnketa(id) {
   if (A.wait.includes(id)) return say("Прошлая правка этой анкеты ещё ждёт админов");

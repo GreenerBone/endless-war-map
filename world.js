@@ -9,6 +9,7 @@ const ABOUT = {
   rapg: ["США, отряды по Европе", "США затоплены с краёв, но от ядерных ударов почти не пострадали. Много припасов, вертолёты и самолёты. Ищут людей с иммунитетом к вирусу \"Thanatos\"."],
   beast: ["живут везде понемногу", "Радиация им не вредит, поэтому живут и там, куда другие не сунутся: в центре и на западе Европы. Своих границ нет."],
   band: ["везде", "Отбирают у других. Враждуют со всеми. К востоку от Парижа у них немецкое оружие."],
+  mut: ["живут везде понемногу", "Своей земли и общей фракции нет, у каждого свои отношения. С кем повезёт встретиться, так и выйдет. Среди них RAP-G ищет тех, кого не берёт вирус, а Totenjäger их убивают."],
   angels: ["бродят по Европе", "Сами по себе. Вскрывали бункеры. Их лаборатория \"Angelus\" в Бельгии разрушена ядерным взрывом."],
 };
 const RACES = [["Люди", "Большинство. От радиации их спасает только защита и осторожность."], ["Зверолюди", "Радиация им не вредит, кроме смертельной. Totenjäger их истребляют, Каратели ненавидят, со Скандинавским союзом всё сомнительно, Нео-Троцкисты и Les Veilleurs дружат с ними."], ["Мутанты", "Есть везде, своей земли нет. С кем повезёт встретиться, так и выйдет. Среди них RAP-G ищет тех, кого не берёт вирус."]];
@@ -17,18 +18,20 @@ const EVENTS = [["Начало мая 2074", "Наступление Карат�
 const relKind = { a: ["Союзники", "союз или дружба", "#4fc36b", ""], w: ["Враги", "вражда", "#ff5a4d", "9 6"], m: ["Напряжённо", "напряжённо, может повернуться по-разному", "#f0b93a", "1 8"], n: ["Нейтралы", "нейтралы", "#5d6b77", ""] };
 const RING = ["kar", "scand", "toten", "rapg", "veil", "beast", "trot"];
 let worldSeg = "f", relOn = "";
-const fName = k => (D.factions[k] || { name: k }).name, relOf = (a, b) => (D.rel || {})[[a, b].sort().join("|")];
+// мутанты - не фракция на карте, а список: видно всех, в какой бы фракции ни были. Зверолюды - своя фракция и нейтралы-зверолюды
+const MUT = "mut", neutral = c => !c.f || /^нейтрал/.test(low(c.f)), folk = k => A.chars.filter(c => k === MUT ? /^мутант/.test(low(c.race)) : facKey(c.f) === k || k === "beast" && neutral(c) && /^зверол/.test(low(c.race)));
+const fColor = k => k === MUT ? "#7fae3a" : color(k), fName = k => k === MUT ? "Мутанты" : (D.factions[k] || { name: k }).name, relOf = (a, b) => (D.rel || {})[[a, b].sort().join("|")];
 function worldView() {
   const seg = segs([["f", "Фракции"], ["r", "Отношения"], ["l", "Лор"], ["e", "Ивенты"]], worldSeg, k => { worldSeg = k; stack[0].y = 0; redraw(); });
   return { title: "Мир", body: [seg, ...{ f: facList, r: relPage, l: lorePage, e: eventPage }[worldSeg]()] };
 }
-const facList = () => [...Object.keys(D.factions).map(k => { const n = A.chars.filter(c => facKey(c.f) === k).length; return line(el("span", { className: "ava", style: `background:${color(k)}` }), fName(k), [(ABOUT[k] || [""])[0], n ? `${n} ${plural(n, "персонаж", "персонажа", "персонажей")}` : ""].filter(Boolean).join(" · "), more(), () => push(facView(k))); }), bt(`Все персонажи: ${A.chars.length}`, () => push(charsView), "wide")];
+const facList = () => [...[...Object.keys(D.factions), MUT].map(k => { const n = folk(k).length; return line(el("span", { className: "ava", style: `background:${fColor(k)}` }), fName(k), [(ABOUT[k] || [""])[0], n ? `${n} ${plural(n, "персонаж", "персонажа", "персонажей")}` : ""].filter(Boolean).join(" · "), more(), () => push(facView(k))); }), bt(`Все персонажи: ${A.chars.length}`, () => push(charsView), "wide")];
 const facView = k => () => {
-  const [where, text] = ABOUT[k] || ["", ""], notes = [...new Set(D.items.filter(i => i.f === k && i.t === "terr" && i.note).map(i => i.note))], who = A.chars.filter(c => facKey(c.f) === k), rel = RING.filter(x => x !== k && D.factions[x] && relOf(k, x));
-  return { title: fName(k), body: [el("div", { className: "card edge", style: `--c:${color(k)}` }, where ? dim(where) : null, el("p", { textContent: text || notes.join("\n") || "О ней пока ничего не написано." })),
+  const [where, text] = ABOUT[k] || ["", ""], notes = [...new Set(D.items.filter(i => i.f === k && i.t === "terr" && i.note).map(i => i.note))], who = folk(k), rel = RING.filter(x => x !== k && D.factions[x] && relOf(k, x));
+  return { title: fName(k), body: [el("div", { className: "card edge", style: `--c:${fColor(k)}` }, where ? dim(where) : null, el("p", { textContent: text || notes.join("\n") || "О ней пока ничего не написано." })),
     rel.length || k === "band" ? [h3("Отношения"), k === "band" ? dim("Враждуют со всеми.") : el("div", { className: "chips" }, ...rel.map(x => { const [kind, why] = relOf(k, x), b = bt(`${fName(x)}: ${{ a: "союз", w: "вражда", m: "напряжённо" }[kind]}`, () => say(why), "chip"); b.style.borderColor = relKind[kind][2]; return b; }))] : null,
-    who.length ? [h3(`За них играют: ${who.length}`), ...who.map(c => charLine(c, kindOf(c)))] : [h3("За них играют"), dim("Пока никто. Можешь стать первым.")],
-    el("div", { className: "two" }, bt("На карте", () => toMap(() => factionsView(k))), bt("Создать персонажа", () => mine() ? newAnketa({ f: k }) : openTab("join"), "on"))] };
+    who.length ? [h3(`${k === MUT ? "Персонажи" : "За них играют"}: ${who.length}`), ...who.map(c => charLine(c, [kindOf(c), k === MUT && c.f].filter(Boolean).join(", ")))] : [h3("За них играют"), dim("Пока никто. Можешь стать первым.")],
+    el("div", { className: "two" }, k === MUT ? null : bt("На карте", () => toMap(() => factionsView(k))), bt("Создать персонажа", () => mine() ? newAnketa({ f: k }) : openTab("join"), "on"))] };
 };
 function relPage() {
   const list = RING.filter(k => D.factions[k]), W = 360, H = 350, R = 122, at = k => { const a = (list.indexOf(k) / list.length * 2 - .5) * Math.PI; return [W / 2 + R * Math.cos(a), H / 2 + R * Math.sin(a)]; }, S = (t, a, ...kids) => { const n = document.createElementNS("http://www.w3.org/2000/svg", t); for (const i in a) n.setAttribute(i, a[i]); n.append(...kids); return n; };

@@ -491,8 +491,12 @@ function editSheet() {
   const head = t => el("h3", { textContent: t });
   sheet(el("h2", { textContent: "Редактор" }), el("p", { className: "dim", textContent: LOCAL ? "Режим разработки, сохранения нет." : "Правки увидят все, когда нажмёшь дискету." }),
     row(bt("Кисть и ластик", brushSheet, "on")), head("Поставить точку"), group("point"), head("Провести линию"), group("line"), head("Обвести зону"), group("area"),
-    head("Мир"), row(bt("Вода", waterSheet), bt("Страны фракций", countrySheet), bt("Фракции", factionSheet), bt("Отношения", () => relSheet()), !A || D.items.some(i => i.t !== "factory" && plantOf(i)) ? null : bt("Точки интереса: добавить", placesSheet)),
+    head("Мир"), row(bt("Вода", waterSheet), bt("Страны фракций", countrySheet), bt("Фракции", factionSheet), bt("Отношения", () => relSheet()), !D.factions.veil || D.items.some(i => i.t === "terr" && i.f === "veil") ? null : bt("Земля Les Veilleurs: добавить", addVeil), !A || D.items.some(i => i.t !== "factory" && plantOf(i)) ? null : bt("Точки интереса: добавить", placesSheet)),
     head("Вернуть"), row(bt("Как было до правок", backSheet, "bad"), bt("История изменений", historySheet)), head("Файл"), row(bt("Скачать карту", saveFile)), head("Всё сделал"), row(bt("Закончить правку", () => $("bEdit").click())));
+}
+function addVeil() { // граница с утверждённой картинки "Франция посильнее"
+  remember(); D.items.push({ id: uid(), t: "terr", name: "", f: "veil", note: "Париж, Сатори, Шартр, Орлеан и три АЭС: Ножан, Дампьер и Сен-Лоран.", g: [[[[2.33, 49.54], [3.22, 49.33], [3.74, 48.8], [3.74, 48.3], [3.11, 47.76], [2.51, 47.64], [1.48, 47.7], [1.01, 48.21], [1.06, 48.89], [1.42, 49.35], [2.33, 49.54]]]] });
+  changed(); close(); map.jumpTo({ center: [2.35, 48.6], zoom: 5.5 }); hint("Добавил. Нажми дискету, чтобы увидели все");
 }
 function placesSheet() { // 95 мест одной правкой: увидят после дискеты, стрелка отменяет
   sheet(el("h2", { textContent: "Точки интереса" }), el("p", { textContent: "Добавятся 95 мест: электростанции, нефть и газ, рудники, заводы, поля. Хозяева расставлены по новым границам. Если границы на карте ещё старые, сначала поправь их." }), row(bt("Назад", editSheet), bt("Добавить", async () => {
