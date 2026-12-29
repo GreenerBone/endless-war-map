@@ -1,6 +1,6 @@
 "use strict";
 // Анкета: новый персонаж и правка. Поля и их порядок даёт бот, проверяет тоже он. Черновик лежит в телефоне
-const FORM = [["Фото"], ["Главное", "Имя", "Фамилия", "Фракция", "Пол", "Раса", "Вид"], ["Тело", "Возраст", "Рост", "Вес", "Аллергии", "Заболевания", "Мутации"], ["Вещи", "Одежда", "Снаряжение", "Роль во фракции", "Звание", "Вооружение"],
+const FORM = [["Фото"], ["Главное", "Имя", "Фамилия", "Фракция", "Раса", "Вид", "Пол"], ["Тело", "Возраст", "Рост", "Вес", "Аллергии", "Заболевания", "Мутации"], ["Вещи", "Одежда", "Снаряжение", "Роль во фракции", "Звание", "Вооружение"],
   ["Характер", "Внешний вид", "Характер", "Увлечения", "Отличия и опознавательные данные", "Краткая предыстория"], ["Проверка"]];
 const TIPS = { "Вид": "кто: волк, лиса, кот", "Возраст": "сколько лет", "Рост": "в сантиметрах", "Вес": "в килограммах", "Аллергии": "если нет, напиши: нет", "Заболевания": "если нет, напиши: нет", "Мутации": "если нет, напиши: нет", "Одежда": "что носит каждый день", "Снаряжение": "что с собой", "Роль во фракции": "чем занимается",
   "Звание": "если служит, иначе оставь пустым", "Вооружение": "чем вооружён", "Внешний вид": "можно просто указать арт", "Характер": "какой он", "Увлечения": "чем занят, когда не воюет", "Отличия и опознавательные данные": "шрамы, татуировки, жетон", "Краткая предыстория": "что было до этого дня", "Имя": "как зовут", "Фамилия": "если нет, напиши: нет" };
@@ -21,7 +21,7 @@ async function editAnketa(id) {
   if (!Object.keys(p.fields).length) return say("Текста этой анкеты у бота нет. Поправь её через бота", 7000); if (p.more) return say("Не нашёл фото этой анкеты в канале. Попробуй чуть позже", 7000);
   const key = "ew-ank-" + id, d = readDraft(key); say(""); F = d && same(d.was, p.fields) && same(d.wasPics, p.pics) ? d : { key, id, name: charBy(id).name, was: p.fields, wasPics: p.pics, fields: { ...p.fields }, pics: [...p.pics], step: 0 }; push(formView);
 }
-const needs = k => !(A.fields.find(x => x[0] === k) || [, true])[1] || k === "Вид" && isBeast(), isBeast = () => /^зверол/.test(low(F.fields["Раса"])); // "Вид" нужен только зверолюду
+const needs = k => !(A.fields.find(x => x[0] === k) || [, true])[1] || k === "Вид" && isBeast(), isBeast = () => /^зверол/.test(low(F.fields["Раса"])), isMut = () => /^мутант/.test(low(F.fields["Раса"])); // "Вид" нужен только зверолюду
 const lacks = () => A.fields.map(x => x[0]).filter(k => k !== "Юз" && needs(k) && !(F.fields[k] || "").trim());
 const step = n => { F.step = Math.max(0, Math.min(FORM.length - 1, n)); saveDraft(); stack[stack.length - 1].y = 0; redraw(); };
 function formView() {
@@ -35,8 +35,8 @@ function formView() {
   return { title: F.id ? "Изменить: " + F.name : "Новый персонаж", body: [F.to ? dim(`Отклик на заявку "${F.to}" уйдёт сам, когда анкету примут.`) : null, tabs, body], foot: [bt(F.step ? "Назад" : "Отмена", () => F.step ? step(F.step - 1) : back()), send || bt("Дальше", () => step(F.step + 1), "on")] };
 }
 function formField(k) {
-  const v = F.fields[k] || "", must = needs(k), set = x => { F.fields[k] = x; saveDraft(); }, list = { "Фракция": A.factions, "Пол": ["мужской", "женский"], "Раса": ["человек", "зверолюд", "мутант"] }[k]; let i;
-  if (list) { const all = v && !list.includes(v) ? [v, ...list] : list; i = el("select", { onchange: () => { set(i.value); if (k === "Раса") { stack[stack.length - 1].y = $("page").scrollTop; redraw(); } } }, el("option", { value: "", textContent: "выбрать" }), ...all.map(x => el("option", { value: x, textContent: x }))); i.value = v; }
+  const v = F.fields[k] || "", must = needs(k), set = x => { F.fields[k] = x; saveDraft(); }, list = { "Фракция": A.factions, "Пол": ["мужской", "женский", ...isMut() ? ["без пола"] : []], "Раса": ["человек", "зверолюд", "мутант"] }[k]; let i;
+  if (list) { const all = v && !list.includes(v) ? [v, ...list] : list; i = el("select", { onchange: () => { set(i.value); if (k === "Раса") { if (!isMut() && F.fields["Пол"] === "без пола") F.fields["Пол"] = "", saveDraft(); stack[stack.length - 1].y = $("page").scrollTop; redraw(); } } }, el("option", { value: "", textContent: "выбрать" }), ...all.map(x => el("option", { value: x, textContent: x }))); i.value = v; }
   else { i = el("textarea", { rows: k === "Краткая предыстория" ? 3 : 1, maxLength: 4000, value: v, placeholder: TIPS[k] || "" }); const grow = () => { i.style.height = "auto"; i.style.height = i.scrollHeight + "px"; }; i.oninput = () => { set(i.value); grow(); }; requestAnimationFrame(grow); }
   return el("label", { className: "field" }, el("em", { textContent: k }), must ? null : el("span", { className: "opt", textContent: "необязательно" }), i);
 }

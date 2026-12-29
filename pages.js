@@ -234,13 +234,24 @@ function joinView() {
 
 // ---------- кто где ----------
 let putFor = 0;
+const faces = new Map(); // фото для меток: "" - грузится или не вышло, тогда на метке буква
+async function loadFaces(list) {
+  const need = [...new Map(list.filter(([c]) => c.ava && !faces.has(c.ava.v)).map(([c]) => [c.ava.v, c.ava])).values()]; need.forEach(x => faces.set(x.v, "")); let got = false;
+  await Promise.all([0, 1, 2, 3].map(async () => { for (let x; x = need.pop();) try { // по четыре: связь на телефоне слабая
+    const im = new Image(); im.crossOrigin = "anonymous"; im.src = picUrl(x, true); await im.decode();
+    const n = 84, k = n / Math.min(im.naturalWidth, im.naturalHeight), w = im.naturalWidth * k, h = im.naturalHeight * k, g = el("canvas", { width: n, height: n }).getContext("2d");
+    g.beginPath(); g.arc(n / 2, n / 2, n / 2, 0, 7); g.clip(); g.drawImage(im, (n - w) / 2, (n - h) / 2, w, h); map.addImage("who:" + x.v, g.getImageData(0, 0, n, n), { pixelRatio: 3 }); faces.set(x.v, "who:" + x.v); got = true;
+  } catch { /* останется буква */ } }));
+  if (got) drawWho();
+}
 function drawWho() { // метки персонажей: рядом стоящие собираются в кружок с числом
   if (!A || !map || !map.getSource("terr")) return;
-  const list = Object.entries(A.where || {}).map(([id, w]) => [charBy(+id), w]).filter(([c]) => c), data = fc(list.map(([c, w]) => feat("Point", w.at, { id: c.id, l: [...c.name][0].toUpperCase(), c: facColor(c.f), o: c.idle === null || c.idle > 30 ? .5 : 1 }))); // бледнеет, если персонаж месяц не писал
+  const list = Object.entries(A.where || {}).map(([id, w]) => [charBy(+id), w]).filter(([c]) => c), data = fc(list.map(([c, w]) => feat("Point", w.at, { id: c.id, p: c.ava && faces.get(c.ava.v) || "", l: c.ava && faces.get(c.ava.v) ? "" : [...c.name][0].toUpperCase(), c: facColor(c.f), o: c.idle === null || c.idle > 30 ? .5 : 1 }))); // бледнеет, если персонаж месяц не писал
+  loadFaces(list);
   if (map.getSource("who")) return map.getSource("who").setData(data);
   map.addSource("who", { type: "geojson", data, cluster: true, clusterRadius: 34, clusterMaxZoom: 13 }); const many = ["has", "point_count"], tone = ["case", many, 1, ["get", "o"]];
-  map.addLayer({ id: "who", type: "circle", source: "who", paint: { "circle-radius": 14, "circle-color": ["case", many, "#eef3f6", ["get", "c"]], "circle-stroke-color": ["case", many, "#17212b", "#fff"], "circle-stroke-width": 2.5, "circle-opacity": tone, "circle-stroke-opacity": tone } });
-  map.addLayer({ id: "who-text", type: "symbol", source: "who", layout: { "text-field": ["case", many, ["to-string", ["get", "point_count"]], ["get", "l"]], "text-font": ["Noto Sans Bold"], "text-size": 14, "text-allow-overlap": true }, paint: { "text-color": ["case", many, "#17212b", "#fff"], "text-halo-color": "rgba(16,22,27,.6)", "text-halo-width": ["case", many, 0, 1] } });
+  map.addLayer({ id: "who", type: "circle", source: "who", paint: { "circle-radius": ["case", many, 14, ["==", ["get", "p"], ""], 14, 17], "circle-color": ["case", many, "#eef3f6", ["get", "c"]], "circle-stroke-color": ["case", many, "#17212b", "#fff"], "circle-stroke-width": 2.5, "circle-opacity": tone, "circle-stroke-opacity": tone } });
+  map.addLayer({ id: "who-text", type: "symbol", source: "who", layout: { "icon-image": ["case", many, "", ["get", "p"]], "icon-allow-overlap": true, "text-field": ["case", many, ["to-string", ["get", "point_count"]], ["get", "l"]], "text-font": ["Noto Sans Bold"], "text-size": 14, "text-allow-overlap": true }, paint: { "icon-opacity": tone, "text-color": ["case", many, "#17212b", "#fff"], "text-halo-color": "rgba(16,22,27,.6)", "text-halo-width": ["case", many, 0, 1] } });
 }
 async function tapWho(h) { // нажали на метку
   const ids = h.properties.point_count ? (await map.getSource("who").getClusterLeaves(h.properties.cluster_id, 100, 0)).map(f => f.properties.id) : [h.properties.id]; whoSheet(ids, h.geometry.coordinates);
