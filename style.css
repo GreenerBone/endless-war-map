@@ -99,7 +99,8 @@ em{font-style:normal;color:var(--dim);font-size:13px}
 .edge{border-color:var(--c);border-left-width:5px}
 .two{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
 .two button{flex:1 1 40%}
-:has(#bEdit.on)>#bWeather{display:none}
+:has(#bEdit.on)>:is(#bWeather,#bHelp){display:none}
+#bHelp{font-weight:700}#page h1:has(.ask){display:flex;align-items:center}.ask{margin-left:auto;flex:none;width:44px;height:44px;padding:0;border-radius:50%;font-size:19px;font-weight:700}
 .stick{position:sticky;bottom:-16px;background:var(--bg);padding:8px 0;margin-bottom:0}
 .wide{display:block;width:100%;margin:12px 0}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}

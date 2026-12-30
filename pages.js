@@ -38,7 +38,7 @@ async function act(q, b, lost = "Бот не отвечает. Проверь и
 
 // ---------- страницы ----------
 function drawNav() {
-  document.body.classList.add("app"); $("nav").hidden = false; $("bWeather").hidden = false;
+  document.body.classList.add("app"); $("nav").hidden = false; $("bWeather").hidden = $("bHelp").hidden = false;
   $("nav").replaceChildren(...TABS().map(k => {
     const b = el("button", { onclick: () => openTab(k) }, svg(NAV[k][1]), el("span", { textContent: NAV[k][0] })); if (k === (fromMap ? "map" : tab)) b.setAttribute("aria-current", "page"); return b;
   }));
@@ -49,8 +49,9 @@ function svg(d, size = 24) {
   p.setAttribute("d", d); s.append(p); return s;
 }
 const ROOTS = { sorol: () => sorolView(), chars: () => charsView(), people: () => peopleRoot(), world: () => worldView(), me: () => meView(), join: () => joinView() };
+let isNew = false; // приложение на этом устройстве открыли впервые
 function openTab(k) {
-  fromMap = false; stack = k === "map" ? [] : [{ view: ROOTS[k], y: 0 }]; tab = k; drawNav(); redraw();
+  fromMap = false; stack = k === "map" ? [] : [{ view: ROOTS[k], y: 0 }]; tab = k; if (A) firstVisit(k); drawNav(); redraw(); if (k === "map") greet(isNew);
   if (k !== "map" && A && Date.now() - appAt > 60000) { const top = stack[0]; loadApp().then(ok => { if (ok && stack.length === 1 && stack[0] === top) redraw(); }); }
 }
 function push(view) { if (tab !== "map") stack[stack.length - 1].y = $("page").scrollTop; else if (stack.length) tab = stack.tab; else { tab = TABS().at(-1); fromMap = true; } stack.push({ view, y: 0 }); drawNav(); redraw(); }
@@ -64,7 +65,7 @@ function redraw() {
   const top = tab !== "map" && stack[stack.length - 1]; $("page").hidden = !top; $("foot").hidden = true; backButton(); if (!top) { $("page").replaceChildren(); return; }
   if (!A) { $("page").replaceChildren(el("p", { className: "dim", textContent: "Загружаю..." })); loadApp().then(ok => { if (ok) { drawNav(); redraw(); drawWho(); } else if (tab !== "map") $("page").replaceChildren(el("h1", { textContent: "Бот не отвечает" }), el("p", { textContent: "Проверь интернет. Карта пока работает и без него." }), bt("Попробовать ещё раз", redraw, "on")); }); return; }
   const { title, body, foot, hero } = top.view(), up = stack.length > 1 || fromMap ? el("button", { className: "up", onclick: back }, svg("M15 5l-7 7 7 7", 22)) : null; if (up) up.setAttribute("aria-label", "Назад");
-  $("page").replaceChildren(...hero ? [hero, up].filter(Boolean) : [], ...title ? [el("h1", {}, hero ? null : up, el("span", { textContent: title }))] : [], ...body.flat().filter(Boolean));
+  const [ask_, tip] = tabHelp(); $("page").replaceChildren(...hero ? [hero, up].filter(Boolean) : [], ...title ? [el("h1", {}, hero ? null : up, el("span", { textContent: title }), ask_ || null), tip || null].filter(Boolean) : [], ...body.flat().filter(Boolean));
   $("page").classList.toggle("hero", !!hero); $("foot").replaceChildren(...foot || []); $("foot").hidden = !foot; $("page").scrollTop = top.y;
 }
 function backButton() { if (!tg || !tg.BackButton || !tg.isVersionAtLeast("6.1")) return; const on = !!A && (tab !== "map" || !$("sheet").hidden && !editing || stack.length > 0); on ? tg.BackButton.show() : tg.BackButton.hide(); }
@@ -119,10 +120,11 @@ const when_ = ts => { const d = Math.floor((Date.now() / 1000 - ts) / 86400); re
 
 // ---------- персонажи ----------
 let charQ = "", charF = "", charR = "", charP = "";
+const restText = p => p.till === undefined ? "Сейчас в ресте" : !p.till ? "В ресте, бессрочно" : `В ресте до ${new Date(p.till + "T12:00").toLocaleDateString("ru", { day: "numeric", month: "long" })}, ${p.left ? `осталось ${p.left} ${plural(p.left, "день", "дня", "дней")}` : "последний день"}`;
 function charsView() {
   const who = (A.people || []).find(p => p.name === charP), list = el("div"), q = textInput(charQ, () => {}), fs = [...new Set(A.chars.map(c => c.f))].sort((a, b) => a.localeCompare(b)), rs = [...new Set(A.chars.map(c => low(c.race)).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-  const fill = () => { charQ = q.value; const t = low(charQ.trim()), hit = A.chars.filter(c => (!charF || c.f === charF) && (!charR || low(c.race) === charR) && (!who || who.chars.includes(c.id)) && low(`${c.name} ${c.race} ${c.animal}`).includes(t)).sort((a, b) => a.name.localeCompare(b.name)); list.replaceChildren(...who ? [manLine(who)] : [], ...hit.map(c => charLine(c)), ...hit.length ? [] : [dim("Никого не нашлось")]); };
-  q.placeholder = "Имя, раса или вид"; q.type = "search"; q.oninput = fill; fill();
+  const fill = () => { charQ = q.value; const t = low(charQ.trim()), hit = A.chars.filter(c => (!charF || c.f === charF) && (!charR || low(c.race) === charR) && (!who || who.chars.includes(c.id)) && low(`${c.name} ${c.race} ${c.animal} ${(manOf(c.id) || {}).name || ""}`).includes(t)).sort((a, b) => a.name.localeCompare(b.name)); list.replaceChildren(...hit.map(c => charLine(c)), ...hit.length ? [] : [dim("Никого не нашлось")]); };
+  q.placeholder = A.people ? "Имя, раса, вид или @ник" : "Имя, раса или вид"; q.type = "search"; q.oninput = fill; fill();
   return { title: `Персонажи: ${A.chars.length}`, body: [q, el("div", { className: "chips" }, chipSelect("Фракция", "Все фракции", fs, charF, v => { charF = v; redraw(); }), chipSelect("Раса", "Все расы", rs, charR, v => { charR = v; redraw(); }), A.people ? chipSelect("Участник", "Все участники", A.people.map(p => p.name), who ? charP : "", v => { charP = v; redraw(); }) : null), list] };
 }
 
@@ -131,7 +133,7 @@ let folkTab = "c", manQ = "";
 const manOf = id => (A.people || []).find(p => p.chars.includes(id)), manBy = id => (A.people || []).find(p => p.id === id);
 const manAva = (p, big) => ava({ name: p.name.replace("@", "") || "?", f: (charBy(p.chars[0]) || {}).f, ava: p.ava }, big);
 const manReqs = p => A.sorol.filter(r => p.chars.includes(r.char));
-const manLine = p => line(manAva(p), p.name, p.chars.map(charBy).filter(Boolean).slice(0, 3).map(c => c.name.split(" ")[0]).join(", ") + (p.chars.length > 3 ? ` и ещё ${p.chars.length - 3}` : ""), p.rest ? tagged("в ресте") : manReqs(p).length ? tagged("ищет сорола") : p.tag ? tagged(p.tag) : more(), () => push(manView(p.id)));
+const manLine = p => line(manAva(p), p.name, p.chars.map(charBy).filter(Boolean).slice(0, 3).map(c => c.name.split(" ")[0]).join(", ") + (p.chars.length > 3 ? ` и ещё ${p.chars.length - 3}` : ""), p.rest ? tagged(p.till ? `рест до ${p.till.slice(8)}.${p.till.slice(5, 7)}` : "в ресте") : manReqs(p).length ? tagged("ищет сорола") : more(), () => push(manView(p.id)));
 function peopleRoot() {
   const seg = segs([["c", `Персонажи: ${A.chars.length}`], ["p", `Участники: ${A.people.length}`]], folkTab, k => { folkTab = k; stack[0].y = 0; redraw(); });
   return { title: "Люди", body: [seg, ...folkTab === "c" ? charsView().body : menList()] };
@@ -147,7 +149,7 @@ const manView = id => () => {
   return { title: "Участник", body: [
     el("div", { className: "who" }, manAva(p, true), el("span", { className: "t" }, el("b", { textContent: p.name }), p.since ? el("em", { textContent: "в РП с " + p.since }) : null, p.tag ? tagged("тег: " + p.tag) : null)),
     stats([p.week, plural(p.week, "пост за неделю", "поста за неделю", "постов за неделю")], [n, plural(n, "персонаж", "персонажа", "персонажей")], [p.ach, plural(p.ach, "ачивка", "ачивки", "ачивок")]),
-    p.rest ? note("Сейчас в ресте, может ответить не сразу.") : null,
+    p.rest ? note(restText(p)) : null,
     p.my ? dim("Так тебя видят другие.") : el("div", { className: "two" }, nick ? bt("Написать", () => outside("https://t.me/" + nick)) : null, p.bot ? bt("Предложить сорол", () => push(offerView(id)), "on") : null),
     h3("Персонажи"), ...p.chars.map(charBy).filter(Boolean).map(c => charLine(c)), reqs.length ? [h3("Ищет сорола"), ...reqs.map(sorolCard)] : null] };
 };
@@ -158,7 +160,7 @@ function offerView(id, with_ = 0) {
     const w = textInput(word, () => {}, "textarea", 300); w.oninput = () => { word = w.value; }; w.placeholder = "Например: встретимся у кордона?";
     return { title: "Предложить сорол", body: [dim(`Кому: ${p.name}. Бот пришлёт это в личку, с твоим ником.`),
       h3("С кем"), radio("with", [...p.chars.map(charBy).filter(Boolean).map(c => [c.id, withAva(c)]), [0, plain("Всё равно", "на выбор участника")]], with_, v => { with_ = v; }),
-      own.length ? [h3("Кем играешь ты"), radio("mine", [...own.map(c => [c.id, withAva(c)]), [0, plain("Ещё не знаю", "")]], mine_, v => { mine_ = v; })] : null, field("Пара слов, если хочешь", w)],
+      own.length ? [h3("Твой персонаж"), radio("mine", [...own.map(c => [c.id, withAva(c)]), [0, plain("Ещё не знаю", "")]], mine_, v => { mine_ = v; })] : null, field("Пара слов, если хочешь", w)],
       foot: [bt("Отмена", back), bt("Отправить", async e => { if (await act({ do: "offer", to: id, with: with_, id: mine_, word }, e.currentTarget)) back(); }, "on")] };
   };
 }
@@ -188,13 +190,13 @@ function charView(id) {
     return { hero, title: c.name, body: [
       el("div", { className: "sub" }, el("span", { textContent: [kindOf(c), c.f].filter(Boolean).join(", ") }), req ? tagged("ищет сорола") : null),
       stats([c.n, plural(c.n, "пост", "поста", "постов")], [c.idle === null ? "-" : c.idle ? `${c.idle} дн` : "сегодня", c.idle === null ? "ещё не писал" : c.idle ? "назад писал" : "писал"], ...mine() ? [[at ? at.name || "есть" : "нет", "место на карте"]] : []),
+      el("div", { className: "two" }, at ? bt("На карте", () => toMap(() => showSpot(id))) : null, own ? bt(at ? "Переставить" : "Поставить на карту", () => toMap(() => putMode(id))) : null, own && at ? bt("Убрать с карты", async e => { if (await act({ do: "where", id }, e.currentTarget)) redraw(); }) : null,
+        p && p.link ? bt("Анкета в канале", () => outside(p.link)) : null, p && mine() && (own || A.can) ? bt("Изменить", () => editAnketa(id), "on") : null, own && p && p.pics.some(x => x.t === "photo") ? bt("Аватар", () => push(avaView(id))) : null, own && !req ? bt("Искать сорола", () => push(sorolForm({ id }))) : null, !own && !req && (manOf(id) || {}).bot ? bt("Предложить сорол", () => push(offerView(manOf(id).id, id)), "on") : null, req && !req.my ? bt("Откликнуться", () => push(replyView(req.id)), "on") : null),
       own && A.wait.includes(id) ? note("Правка анкеты ждёт админов. Пока видна прежняя анкета.") : null,
       about ? [h3("Описание"), el("p", { textContent: about.length > LONG ? about.slice(0, LONG).replace(/\s+\S*$/, "") + "..." : about })] : null,
       p && Object.keys(f).length ? line(null, "Вся анкета", "", more(), () => push(ankView(id))) : p ? dim("Текста анкеты у бота нет.") : dim("Загружаю анкету..."),
       artsOf(p),
-      manOf(id) ? [h3("Чей персонаж"), manLine(manOf(id))] : p && p.by ? dim("Чей: " + p.by) : null,
-      el("div", { className: "two" }, at ? bt("На карте", () => toMap(() => showSpot(id))) : null, own ? bt(at ? "Переставить" : "Поставить на карту", () => toMap(() => putMode(id))) : null, own && at ? bt("Убрать с карты", async e => { if (await act({ do: "where", id }, e.currentTarget)) redraw(); }) : null,
-        p && p.link ? bt("Анкета в канале", () => outside(p.link)) : null, p && mine() && (own || A.can) ? bt("Изменить", () => editAnketa(id), "on") : null, own && p && p.pics.some(x => x.t === "photo") ? bt("Аватар", () => push(avaView(id))) : null, own && !req ? bt("Искать сорола", () => push(sorolForm({ id }))) : null, !own && !req && (manOf(id) || {}).bot ? bt("Предложить сорол", () => push(offerView(manOf(id).id, id)), "on") : null, req && !req.my ? bt("Откликнуться", () => push(replyView(req.id)), "on") : null)] };
+      manOf(id) ? [h3("Чей персонаж"), manLine(manOf(id))] : p && p.by ? dim("Чей: " + p.by) : null] };
   };
 }
 function avaView(id, v) { // какое фото и какая его часть попадёт в кружок
@@ -216,7 +218,7 @@ function avaView(id, v) { // какое фото и какая его часть
   return () => ({ title: "Аватар: " + c.name, body: x ? [box, el("label", { className: "zoom" }, dim("Приблизить"), zoom), dim("Двигай фото пальцем или мышкой. Так его увидят на карте и в списках."), list.length > 1 ? [h3("Какое фото"), tiles] : null] : [dim("У персонажа пока нет фото.")], foot: x ? [bt("Отмена", back), save] : null });
 }
 const redrawIf = id => { const t = stack[stack.length - 1]; if (tab !== "map" && t && t.char === id || t && tab !== "map" && !$("page").querySelector("input,textarea,select")) { t.y = $("page").scrollTop; redraw(); } };
-const ankView = id => () => { const p = pages.get(id), c = charBy(id); return { hero: heroOf(c, p), title: "Анкета: " + c.name, body: [p.pics.length > 1 || p.more ? artsOf(p) : null, ...Object.entries(p.fields).filter(([, v]) => v).map(([k, v]) => el("div", { className: "field" }, el("em", { textContent: k }), el("p", { textContent: v }))), p.link ? bt("Открыть в канале", () => outside(p.link)) : null] }; };
+const ankView = id => () => { const p = pages.get(id), c = charBy(id); return { hero: heroOf(c, p), title: "Анкета: " + c.name, body: [p.link ? bt("Открыть в канале", () => outside(p.link)) : null, p.pics.length > 1 || p.more ? artsOf(p) : null, ...Object.entries(p.fields).filter(([, v]) => v).map(([k, v]) => el("div", { className: "field" }, el("em", { textContent: k }), el("p", { textContent: v })))] }; };
 function thumb(x, fn) {
   const b = el("button", { className: "art", onclick: fn }); if (x.t === "photo") { const i = el("img", { loading: "lazy", decoding: "async", alt: "" }); i.src = x.url || picUrl(x, true); b.append(i); } else b.append(el("span", { className: "play", textContent: "▶ видео" }));
   b.setAttribute("aria-label", x.t === "photo" ? "Открыть фото" : "Открыть видео"); return b;
@@ -236,17 +238,18 @@ function viewPics(list, i, link) { // фото и видео на весь эк�
 // ---------- я ----------
 function meView() {
   const m = A.me, list = myChars(), top = Math.max(1, ...m.days), first = list.find(c => c.ava) || list[0], pick = el("button", { className: "bare", onclick: () => push(faceView()) }, ava({ name: m.name.replace("@", "") || "?", f: (first || {}).f, ava: m.ava }, true)); pick.setAttribute("aria-label", "Поменять аватарку");
-  return { title: "", body: [
+  return { title: "Я", body: [
     el("div", { className: "who" }, A.people ? pick : first ? ava({ ...first, name: m.name.replace("@", "") || "?" }, true) : ava({ name: m.name.replace("@", "") || "?", f: "" }, true), el("span", { className: "t" }, el("b", { textContent: m.name }), m.since ? el("em", { textContent: "в РП с " + m.since }) : null, m.tag ? tagged("тег: " + m.tag.t) : null), bt("Карточка", e => toBot("card", e.currentTarget))),
     A.test ? note("Вкладки пока видишь только ты. Открыть всем: команда /map в личке с ботом.") : null,
     stats([m.quota ? `${m.week}/${m.quota}` : m.week, "постов за неделю"], [m.debts.length, m.debts.length === 1 ? "ждёт ответа" : "ждут ответа", m.debts.length], [m.ach, plural(m.ach, "ачивка", "ачивки", "ачивок")]),
     m.rest ? note("Рест: " + m.rest) : null,
+    bt(draftName() ? `Дописать анкету: ${draftName()}` : "Создать персонажа", () => newAnketa(), list.length ? "wide" : "wide on"),
+    el("div", { className: "two" }, bt(m.rest ? "Мой рест" : "Взять рест", e => toBot("rest", e.currentTarget)), bt("Ачивки", e => toBot("ach", e.currentTarget)), bt("Оформление", e => toBot("look", e.currentTarget)), A.people ? bt("Аватарка", () => push(faceView())) : bt("Все персонажи", () => push(charsView))),
     h3("Посты за 14 дней"), m.days.some(Boolean) ? bars(m.days.map((n, i) => [n, new Date(Date.now() - (13 - i) * 864e5).getDate(), i === 13]), top, "постов") : dim("За две недели постов нет."),
     h3("Ждут твоего ответа"), ...m.debts.length ? m.debts.map(d => line(ava(A.chars.find(c => c.name === d.who) || { name: d.who, f: "" }), d.who, `ждёт: ${d.to}, ${d.ago}${d.more > 0 ? `, и ещё ${d.more}` : ""}`, tagged("открыть"), () => outside(d.url))) : [dim("Долгов нет.")],
     h3("Мои персонажи"), ...list.map(c => charLine(c, [c.f, (spotOf(c.id) || {}).name || "места нет"].join(", "), more())), ...list.length ? [] : [dim("Персонажей пока нет. Создай первого: это анкета из пяти коротких страниц.")],
     ...A.news.map(n => line(ava({ name: n || "?", f: "" }), n, "анкета на проверке")),
-    bt(draftName() ? `Дописать анкету: ${draftName()}` : "Создать персонажа", () => newAnketa(), list.length ? "wide" : "wide on"),
-    el("div", { className: "two" }, bt(m.rest ? "Мой рест" : "Взять рест", e => toBot("rest", e.currentTarget)), bt("Ачивки", e => toBot("ach", e.currentTarget)), bt("Оформление", e => toBot("look", e.currentTarget)), A.people ? bt("Аватарка", () => push(faceView())) : bt("Все персонажи", () => push(charsView)))] };
+    null] };
 }
 function bars(list, top, what) { // [[число, подпись, выделить]]
   return el("div", { className: "bars" }, ...list.map(([n, t, on]) => { const b = el("div", { title: `${n} ${what}` }, t ? el("b", { textContent: n }) : null, el("i", { className: on ? "on" : "", style: `height:${Math.max(n ? 6 : 2, Math.round(n / top * 64))}px` }), t ? el("span", { textContent: t }) : null); b.setAttribute("aria-label", `${t} ${n} ${what}`); return b; }));
@@ -260,11 +263,13 @@ function sorolView() {
   const list = all.filter(r => !r.my && (!flt.f || r.f === flt.f) && (!flt.theme || r.themes.includes(flt.theme)) && (!flt.volume || r.volume === flt.volume) && (!flt.near || spotOf(r.char) && spots.some(s => dist(s.at, spotOf(r.char).at) < NEAR)));
   const set = k => v => { flt[k] = v; redraw(); };
   return { title: "Соролы", body: [
+    el("div", { className: "two" }, bt("Подать заявку", () => push(sorolForm({})), "on"), my.length ? bt(`Мои заявки: ${my.length}`, () => push(mySorols)) : null),
     el("div", { className: "chips" }, chip("Все", !any, () => { Object.assign(flt, { near: false, f: "", theme: "", volume: "" }); redraw(); }), chip("Рядом", flt.near, () => { if (!spots.length) return say("Сначала поставь своего персонажа на карту: Я, твой персонаж, \"Поставить на карту\"", 7000); flt.near = !flt.near; redraw(); }),
       chipSelect("Фракция", "Фракция", [...new Set(all.map(r => r.f))].filter(Boolean).sort(), flt.f, set("f")), chipSelect("Тема", "Тема", [...new Set([...A.themes, ...all.flatMap(r => r.themes)])], flt.theme, set("theme")), chipSelect("Объём", "Объём", A.volumes.map(v => v[1]), flt.volume, set("volume"))),
     ...list.map(sorolCard), list.length ? null : el("div", { className: "card" }, el("p", { textContent: any ? "По этому фильтру заявок нет." : "Сейчас чужих заявок нет." }), dim(any ? "Нажми \"Все\", чтобы увидеть остальные." : "Подай свою, и найдут тебя.")),
-    my.length ? [h3(`Мои заявки: ${my.length}`), ...my.map(sorolCard)] : null, bt("Подать заявку", () => push(sorolForm({})), "wide")] };
+  ] };
 }
+const mySorols = () => { const my = A.sorol.filter(r => r.my); return { title: "Мои заявки", body: my.length ? my.map(sorolCard) : [dim("Заявок сейчас нет.")] }; };
 function sorolCard(r) {
   const c = r.char && charBy(r.char), at = c && spotOf(c.id), who = c || { name: r.name, f: r.f };
   return el("div", { className: "card" }, el("div", { className: "line" }, ava(who), el("button", { className: "t bare", onclick: () => c && push(charView(c.id)) }, el("b", { textContent: r.name }), el("em", { textContent: [kindOf(r), r.f, at && at.name].filter(Boolean).join(", ") })), el("em", { textContent: when_(r.ts) })),
@@ -354,10 +359,11 @@ function placeMore(at, town) { // добавка к карточке места
 if (tg && tg.BackButton && tg.isVersionAtLeast("6.1")) tg.BackButton.onClick(back);
 new MutationObserver(backButton).observe($("sheet"), { attributes: true, attributeFilter: ["hidden"] });
 (async () => {
-  let seen = null; try { seen = localStorage.getItem(SEEN); } catch { /* нет хранилища */ } if (seen) drawNav();
-  const ok = await loadApp(); if (!A) { if (ok && seen) { document.body.classList.remove("app"); for (const i of ["nav", "page", "foot", "bWeather"]) $(i).hidden = true; tab = "map"; } return; }
+  let seen = null; try { seen = localStorage.getItem(SEEN); } catch { /* нет хранилища */ } isNew = !seen && !helped().news; if (seen) drawNav();
+  const ok = await loadApp(); if (!A) { if (ok && seen) { document.body.classList.remove("app"); for (const i of ["nav", "page", "foot", "bWeather", "bHelp"]) $(i).hidden = true; tab = "map"; } return; }
   while (!D) await wait(100); drawNav(); if (tab !== "map") redraw();
   while (!map || !map.getSource || !map.getSource("terr") || !terrs.length) await wait(150); drawWho();
   if (canEdit && !dirty && !editing && readyWhat()) { hint(`На карте ещё нет ${readyWhat()}`); $("hint").append(bt("Добавить для всех", addReady)); }
   if (!mine() && !location.hash.includes("p=")) { let old_ = 1; try { old_ = sessionStorage.getItem("ew-hello"); sessionStorage.setItem("ew-hello", "1"); } catch { /* нет хранилища */ } if (!old_ && tab === "map") openTab("join"); }
+  greet(isNew);
 })();
