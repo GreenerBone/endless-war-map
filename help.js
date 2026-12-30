@@ -1,14 +1,15 @@
 "use strict";
 // Помощник: первый вход, "Что нового", кнопка "?". Что человек уже видел, помнит только его устройство.
-const HELPED = "ew-help", NEWS_ID = "2026-12-30"; // вышло новое - поменять номер и список news()
+const HELPED = "ew-help", NEWS_ID = "2026-12-30-2"; // вышло новое - поменять номер и список news()
 const helped = () => { try { return JSON.parse(localStorage.getItem(HELPED)) || {}; } catch { return {}; } };
 function markHelp(v) { try { localStorage.setItem(HELPED, JSON.stringify({ ...helped(), ...v })); return true; } catch { return false; } } // нет хранилища - сами не лезем: надоест каждый раз
 let helpTab = ""; // на какой вкладке открыта подсказка
 
 const news = () => [
+  A.people && ["Статистика", "расы, фракции и неделя ролки: вкладка \"Люди\"", () => { folkTab = "s"; openTab("people"); }],
+  A.people && ["\"Я\" стало проще", "аватарка, карточка и оформление теперь в \"Настройках\"", () => openTab("me")],
   A.people && ["Вкладка \"Люди\"", "профили, фильтры, предложить сорол", () => openTab("people")],
   D.items.some(plantOf) && ["Станции, поля и заводы", "нажми на значок: чьё это и работает ли", () => { close(); map.easeTo({ center: [10, 50], zoom: 4 }); hint("Нажми на любой значок. Нефть, руда и заводы включаются в ☰"); }],
-  A.people && myChars().length && ["Своя аватарка", "Я, нажми на кружок", () => { openTab("me"); push(faceView()); }],
 ].filter(Boolean);
 const helpLine = ([t, sub, fn]) => line(null, t, sub, more(), fn);
 const newsSheet = () => sheet(el("h2", { textContent: "Что нового" }), ...news().map(helpLine), el("div", { className: "two" }, bt("Понятно", close, "on")), dim("Остальное - по кнопке \"?\" справа."));
@@ -52,7 +53,7 @@ $("bHelp").onclick = helpSheet;
 
 const TABHELP = { // зачем вкладка и куда ведёт "Подробнее"
   sorol: ["Здесь ищут, с кем писать. Откликнись на заявку или подай свою.", () => push(topicView("sorol"))],
-  people: ["Все персонажи и участники. Открой любого: анкета, арты, чей это персонаж. Отсюда же можно предложить сорол.", () => push(topicView("sorol"))],
+  people: ["Все персонажи, участники и статистика ролки. Открой любого: анкета, арты, чей это персонаж. Отсюда же можно предложить сорол.", () => push(topicView("sorol"))],
   chars: ["Все персонажи ролки. Нажми на любого, чтобы прочитать анкету."],
   world: ["Кто с кем враждует, что случилось с миром и какие были ивенты.", () => toMap(() => tour(0))],
   me: ["Твой кабинет: персонажи, посты, рест и кто ждёт твоего ответа.", () => push(topicView("char"))],

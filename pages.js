@@ -75,11 +75,11 @@ async function letWrite() { // открыл карту из группы и "С�
   const u = tg && tg.initData && tg.initDataUnsafe.user; if (!u || u.allows_write_to_pm || !tg.isVersionAtLeast("6.9")) return true;
   try { u.allows_write_to_pm = await new Promise(r => tg.requestWriteAccess(r)); } catch { return false; } return u.allows_write_to_pm;
 }
-async function toBot(what, b) { // бот сам шлёт экран в личку; ссылка со "Стартом" - только если Telegram писать так и не дал
+async function toBot(what, b, id) { // бот сам шлёт экран в личку; ссылка со "Стартом" - только если Telegram писать так и не дал
   b.disabled = true; let code = 0, j = {};
   try {
     if (!await letWrite()) return say("Без разрешения бот не сможет прислать это в личку. Нажми ещё раз и разреши", 7000);
-    for (let n = 0; n < 2 && (!n || code === 400); n++) { if (n) await wait(1200); [code, j] = await ask("", JSON.stringify({ do: "show", what })); }
+    for (let n = 0; n < 2 && (!n || code === 400); n++) { if (n) await wait(1200); [code, j] = await ask("", JSON.stringify({ do: "show", what, id })); }
   } catch { return say("Бот не отвечает. Проверь интернет и попробуй ещё раз", 7000); } finally { b.disabled = false; }
   if (code !== 200 && code !== 400) return say(j.error || "Не получилось. Попробуй ещё раз", 7000);
   if (code === 200) { say("Это открывается в личке с ботом. Перехожу туда..."); await wait(1500); }
@@ -111,7 +111,9 @@ function line(left, title, sub, right, fn) { // строка списка
 const more = () => el("i", { className: "more", textContent: "›" }), tagged = t => el("span", { className: "tag", textContent: t });
 const charLine = (c, sub, right) => line(ava(c), c.name, sub || [kindOf(c), c.f].filter(Boolean).join(", "), right || (seeks(c.id) ? tagged("ищет сорола") : more()), () => push(charView(c.id)));
 const h3 = t => el("h3", { textContent: t }), dim = t => el("p", { className: "dim", textContent: t }), note = t => el("p", { className: "note", textContent: t });
-const stats = (...l) => el("div", { className: "stats" }, ...l.map(([n, t, bad]) => el("div", {}, el("b", { textContent: n, className: bad ? "bad" : "" }), el("span", { textContent: t }))));
+const stats = (...l) => el("div", { className: "stats" }, ...l.map(([n, t, bad, fn]) => el(fn ? "button" : "div", fn ? { onclick: fn } : {}, el("b", { textContent: n, className: bad ? "bad" : "" }), el("span", { textContent: t }))));
+let filterOn = ""; // на какой вкладке раскрыты фильтры
+const filterBt = (k, any) => { const b = bt("Фильтр", () => { filterOn = filterOn === k ? "" : k; redraw(); }, "chip" + (any ? " on" : "")); b.setAttribute("aria-expanded", filterOn === k); return b; };
 function segs(names, now, fn) { return el("div", { className: "segs" }, ...names.map(([k, t]) => { const b = bt(t, () => fn(k)); b.setAttribute("aria-pressed", k === now); return b; })); }
 function chipSelect(name, all, options, now, set) {
   const s = el("select", { className: "chip" + (now ? " on" : ""), onchange: () => set(s.value) }, el("option", { value: "", textContent: all }), ...options.map(o => el("option", { value: o, textContent: o }))); s.value = now; s.setAttribute("aria-label", name); return s;
@@ -125,7 +127,7 @@ function charsView() {
   const who = (A.people || []).find(p => p.name === charP), list = el("div"), q = textInput(charQ, () => {}), fs = [...new Set(A.chars.map(c => c.f))].sort((a, b) => a.localeCompare(b)), rs = [...new Set(A.chars.map(c => low(c.race)).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const fill = () => { charQ = q.value; const t = low(charQ.trim()), hit = A.chars.filter(c => (!charF || c.f === charF) && (!charR || low(c.race) === charR) && (!who || who.chars.includes(c.id)) && low(`${c.name} ${c.race} ${c.animal} ${(manOf(c.id) || {}).name || ""}`).includes(t)).sort((a, b) => a.name.localeCompare(b.name)); list.replaceChildren(...hit.map(c => charLine(c)), ...hit.length ? [] : [dim("Никого не нашлось")]); };
   q.placeholder = A.people ? "Имя, раса, вид или @ник" : "Имя, раса или вид"; q.type = "search"; q.oninput = fill; fill();
-  return { title: `Персонажи: ${A.chars.length}`, body: [q, el("div", { className: "chips" }, chipSelect("Фракция", "Все фракции", fs, charF, v => { charF = v; redraw(); }), chipSelect("Раса", "Все расы", rs, charR, v => { charR = v; redraw(); }), A.people ? chipSelect("Участник", "Все участники", A.people.map(p => p.name), who ? charP : "", v => { charP = v; redraw(); }) : null), list] };
+  return { title: `Персонажи: ${A.chars.length}`, body: [el("div", { className: "find" }, q, filterBt("chars", charF || charR || who)), filterOn === "chars" || charF || charR || who ? el("div", { className: "chips" }, chipSelect("Фракция", "Фракция", fs, charF, v => { charF = v; redraw(); }), chipSelect("Раса", "Раса", rs, charR, v => { charR = v; redraw(); }), A.people ? chipSelect("Участник", "Участник", A.people.map(p => p.name), who ? charP : "", v => { charP = v; redraw(); }) : null) : null, list] };
 }
 
 // ---------- участники ----------
@@ -133,15 +135,41 @@ let folkTab = "c", manQ = "";
 const manOf = id => (A.people || []).find(p => p.chars.includes(id)), manBy = id => (A.people || []).find(p => p.id === id);
 const manAva = (p, big) => ava({ name: p.name.replace("@", "") || "?", f: (charBy(p.chars[0]) || {}).f, ava: p.ava }, big);
 const manReqs = p => A.sorol.filter(r => p.chars.includes(r.char));
-const manLine = p => line(manAva(p), p.name, p.chars.map(charBy).filter(Boolean).slice(0, 3).map(c => c.name.split(" ")[0]).join(", ") + (p.chars.length > 3 ? ` и ещё ${p.chars.length - 3}` : ""), p.rest ? tagged(p.till ? `рест до ${p.till.slice(8)}.${p.till.slice(5, 7)}` : "в ресте") : manReqs(p).length ? tagged("ищет сорола") : more(), () => push(manView(p.id)));
+let manSet = ""; // кого из участников показать команде
+const seenText = p => [A.me.quota ? `${p.week} из ${A.me.quota} постов` : `постов: ${p.week}`, p.seen === null ? "ещё не писал" : p.seen > 1 ? `писал ${p.seen} ${plural(p.seen, "день", "дня", "дней")} назад` : p.seen ? "писал вчера" : "писал сегодня"].join(", ");
+const namesOf = p => p.chars.map(charBy).filter(Boolean).slice(0, 3).map(c => c.name.split(" ")[0]).join(", ") + (p.chars.length > 3 ? ` и ещё ${p.chars.length - 3}` : "");
+const manLine = (p, sub) => line(manAva(p), p.name, sub || namesOf(p), p.rest ? tagged(p.till ? `рест до ${p.till.slice(8)}.${p.till.slice(5, 7)}` : "в ресте") : manReqs(p).length ? tagged("ищет сорола") : more(), () => push(manView(p.id)));
 function peopleRoot() {
-  const seg = segs([["c", `Персонажи: ${A.chars.length}`], ["p", `Участники: ${A.people.length}`]], folkTab, k => { folkTab = k; stack[0].y = 0; redraw(); });
-  return { title: "Люди", body: [seg, ...folkTab === "c" ? charsView().body : menList()] };
+  const seg = segs([["c", "Персонажи"], ["p", "Участники"], ["s", "Статистика"]], folkTab, k => { folkTab = k; stack[0].y = 0; redraw(); });
+  return { title: "Люди", body: [seg, ...folkTab === "c" ? charsView().body : folkTab === "p" ? menList() : statTab === "w" && A.pulse ? [statChips(), ...weekStats()] : [A.pulse ? statChips() : null, ...castStats()]] };
+}
+
+// ---------- статистика ----------
+const KINDSTAT = { "человек": ["Люди", "#338ced"], "зверолюд": ["Зверолюди", "#e76624"], "мутант": ["Мутанты", "#00a888"] }, NORACE = ["Не указано", "#5c6b7a"]; // цвета те же, что в /stats
+let statTab = "c", statR = ""; // что открыто; выбранная раса
+const statChips = () => el("div", { className: "chips" }, ...[["c", "Состав"], ["w", "Неделя"]].map(([k, t]) => { const b = bt(t, () => { statTab = k; redraw(); }, "chip" + (statTab === k ? " on" : "")); b.setAttribute("aria-pressed", statTab === k); return b; }));
+const showChars = (f, r) => { charF = f; charR = r; charP = charQ = ""; folkTab = "c"; stack[0].y = 0; redraw(); };
+function castStats() { // круг - расы, полосы - фракции
+  const race = c => KINDSTAT[low(c.race)] ? low(c.race) : "", all = A.chars.length, by = [...Object.keys(KINDSTAT), ""].map(r => [r, ...KINDSTAT[r] || NORACE, A.chars.filter(c => race(c) === r).length]).filter(x => x[3]); if (!all) return [dim("Персонажей пока нет.")];
+  if (!by.some(x => x[0] === statR)) statR = ""; const now = by.find(x => x[0] === statR && x[0]); let at = 0;
+  const ring = by.map(([r, , c, n]) => { const p = n / all * 100, s = `<circle cx="60" cy="60" r="48" fill="none" stroke="${c}" stroke-width="17" pathLength="100" stroke-dasharray="${by.length > 1 ? Math.max(p - 1, .5) : 100} 100" stroke-dashoffset="${-at}"${now && r !== statR ? " opacity=\".22\"" : ""}/>`; at += p; return s; }).join(""), pic = el("span");
+  pic.innerHTML = `<svg viewBox="0 0 120 120" aria-hidden="true"><g transform="rotate(-90 60 60)">${ring}</g><text x="60" y="${now ? 62 : 63}" class="n">${now ? now[3] : all}</text><text x="60" y="79" class="s">${now ? `из ${all}` : plural(all, "персонаж", "персонажа", "персонажей")}</text></svg>`; // чужих слов здесь нет, только числа
+  const fs = [...new Set(A.chars.map(c => c.f))].map(f => [f, by.map(([r, , c]) => [c, now && r !== statR ? 0 : A.chars.filter(x => x.f === f && race(x) === r).length])]).map(([f, l]) => [f, l, l.reduce((s, x) => s + x[1], 0)]).filter(x => x[2]).sort((a, b) => b[2] - a[2] || a[0].localeCompare(b[0])), top = fs[0][2];
+  return [el("div", { className: "cast" }, pic.firstChild, el("div", {}, ...by.map(([r, t, c, n]) => { const b = el("button", { onclick: () => { statR = statR === r ? "" : r; stack[0].y = $("page").scrollTop; redraw(); }, disabled: !r }, el("i", { style: "background:" + c }), t, el("b", { textContent: n }), el("em", { textContent: Math.round(n / all * 100) + "%" })); b.setAttribute("aria-pressed", !!r && r === statR); return b; }))),
+    now ? bt(`Показать этих персонажей: ${now[3]}`, () => showChars("", statR), "wide on") : null, h3(now ? `${now[1]} по фракциям` : "По фракциям"),
+    ...fs.map(([f, l, n]) => el("button", { className: "fbar", onclick: () => showChars(f, statR) }, el("span", { textContent: f || "Без фракции" }), el("span", {}, ...l.filter(x => x[1]).map(([c, k]) => el("i", { style: `background:${c};width:calc(${(k / top).toFixed(3)} * (100% - 36px))` })), el("b", { textContent: n })))), dim("Нажми на расу или фракцию, чтобы увидеть, кто в ней.")];
+}
+function weekStats() { // общий итог, первые трое и своё число: места всех остальных никому не показываем
+  const { days, chars, new: fresh } = A.pulse, sum = days.reduce((a, b) => a + b, 0), best = A.people.filter(p => p.week).sort((a, b) => b.week - a.week || a.name.localeCompare(b.name)).slice(0, 3), day = i => new Date(Date.now() - (6 - i) * 864e5).toLocaleDateString("ru", { weekday: "short" });
+  const b = bars(days.map((n, i) => [n, day(i), i === 6]), Math.max(1, ...days), "постов"); b.classList.add("week");
+  return [stats([sum, plural(sum, "пост", "поста", "постов")], [chars, plural(chars, "персонаж писал", "персонажа писали", "персонажей писали")], [fresh, plural(fresh, "новый", "новых", "новых")]), h3("Посты по дням"), b,
+    best.length ? [h3("Больше всех постов"), ...best.map(p => line(manAva(p), p.name, namesOf(p), el("b", { textContent: p.week }), () => push(manView(p.id))))] : null, el("div", { className: "card" }, "Твоих постов за неделю: ", el("b", { textContent: A.me.week })), bt("Весь топ", e => toBot("top", e.currentTarget), "wide")];
 }
 function menList() {
-  const list = el("div"), q = textInput(manQ, () => {});
-  const fill = () => { manQ = q.value; const t = low(manQ.trim()), hit = A.people.filter(p => low([p.name, p.tag, ...p.chars.map(i => (charBy(i) || {}).name)].join(" ")).includes(t)); list.replaceChildren(...hit.map(manLine), ...hit.length ? [] : [dim("Никого не нашлось")]); };
-  q.placeholder = "Ник, тег или персонаж"; q.type = "search"; q.oninput = fill; fill(); return [q, list];
+  const list = el("div"), q = textInput(manQ, () => {}), sets = { low: ["Ниже квоты", p => p.low], quiet: ["Молчат", p => p.quiet], rest: ["Рест", p => p.rest] }; if (!A.staff) manSet = "";
+  const fill = () => { manQ = q.value; const t = low(manQ.trim()), hit = A.people.filter(p => (!manSet || sets[manSet][1](p)) && low([p.name, p.tag, ...p.chars.map(i => (charBy(i) || {}).name)].join(" ")).includes(t)); list.replaceChildren(...hit.map(p => manLine(p, manSet && manSet !== "rest" ? seenText(p) : "")), ...hit.length ? [] : [dim("Никого не нашлось")]); };
+  const chips = A.staff ? el("div", { className: "chips" }, ...Object.entries(sets).filter(([k]) => k !== "low" || A.me.quota).map(([k, [t, fn]]) => { const b = bt(`${t}: ${A.people.filter(fn).length}`, () => { manSet = manSet === k ? "" : k; redraw(); }, "chip" + (manSet === k ? " on" : "")); b.setAttribute("aria-pressed", manSet === k); return b; })) : null;
+  q.placeholder = "Ник, тег или персонаж"; q.type = "search"; q.oninput = fill; fill(); return [q, chips, chips && manSet ? dim("Эти кнопки видит только команда.") : null, list];
 }
 const manView = id => () => {
   const p = manBy(id), nick = p && p.name[0] === "@" && p.name.slice(1); if (!p) return { title: "Участник", body: [dim("У этого участника больше нет персонажей.")] };
@@ -149,7 +177,7 @@ const manView = id => () => {
   return { title: "Участник", body: [
     el("div", { className: "who" }, manAva(p, true), el("span", { className: "t" }, el("b", { textContent: p.name }), p.since ? el("em", { textContent: "в РП с " + p.since }) : null, p.tag ? tagged("тег: " + p.tag) : null)),
     stats([p.week, plural(p.week, "пост за неделю", "поста за неделю", "постов за неделю")], [n, plural(n, "персонаж", "персонажа", "персонажей")], [p.ach, plural(p.ach, "ачивка", "ачивки", "ачивок")]),
-    p.rest ? note(restText(p)) : null,
+    p.rest ? note(restText(p)) : null, A.staff ? [dim(seenText(p)), bt("Карточка для команды", e => toBot("who", e.currentTarget, id), "wide")] : null,
     p.my ? dim("Так тебя видят другие.") : el("div", { className: "two" }, nick ? bt("Написать", () => outside("https://t.me/" + nick)) : null, p.bot ? bt("Предложить сорол", () => push(offerView(id)), "on") : null),
     h3("Персонажи"), ...p.chars.map(charBy).filter(Boolean).map(c => charLine(c)), reqs.length ? [h3("Ищет сорола"), ...reqs.map(sorolCard)] : null] };
 };
@@ -237,20 +265,27 @@ function viewPics(list, i, link) { // фото и видео на весь эк�
 
 // ---------- я ----------
 function meView() {
-  const m = A.me, list = myChars(), top = Math.max(1, ...m.days), first = list.find(c => c.ava) || list[0], pick = el("button", { className: "bare", onclick: () => push(faceView()) }, ava({ name: m.name.replace("@", "") || "?", f: (first || {}).f, ava: m.ava }, true)); pick.setAttribute("aria-label", "Поменять аватарку");
+  const m = A.me, list = myChars(), top = Math.max(1, ...m.days), first = list.find(c => c.ava) || list[0], pick = el("button", { className: "bare pick", onclick: () => push(faceView()) }, ava({ name: m.name.replace("@", "") || "?", f: (first || {}).f, ava: m.ava }, true)); pick.setAttribute("aria-label", "Поменять аватарку");
   return { title: "Я", body: [
-    el("div", { className: "who" }, A.people ? pick : first ? ava({ ...first, name: m.name.replace("@", "") || "?" }, true) : ava({ name: m.name.replace("@", "") || "?", f: "" }, true), el("span", { className: "t" }, el("b", { textContent: m.name }), m.since ? el("em", { textContent: "в РП с " + m.since }) : null, m.tag ? tagged("тег: " + m.tag.t) : null), bt("Карточка", e => toBot("card", e.currentTarget))),
+    el("div", { className: "who" }, A.people ? pick : first ? ava({ ...first, name: m.name.replace("@", "") || "?" }, true) : ava({ name: m.name.replace("@", "") || "?", f: "" }, true), el("span", { className: "t" }, el("b", { textContent: m.name }), m.since ? el("em", { textContent: "в РП с " + m.since }) : null, m.tag ? tagged("тег: " + m.tag.t) : null), bt("Настройки", () => push(mySettings))),
     A.test ? note("Вкладки пока видишь только ты. Открыть всем: команда /map в личке с ботом.") : null,
-    stats([m.quota ? `${m.week}/${m.quota}` : m.week, "постов за неделю"], [m.debts.length, m.debts.length === 1 ? "ждёт ответа" : "ждут ответа", m.debts.length], [m.ach, plural(m.ach, "ачивка", "ачивки", "ачивок")]),
+    stats([m.quota ? `${m.week}/${m.quota}` : m.week, "постов за неделю"], [m.debts.length, m.debts.length === 1 ? "ждёт ответа" : "ждут ответа", m.debts.length], [m.ach, plural(m.ach, "ачивка", "ачивки", "ачивок") + " ›", 0, e => toBot("ach", e.currentTarget)]),
     m.rest ? note("Рест: " + m.rest) : null,
-    bt(draftName() ? `Дописать анкету: ${draftName()}` : "Создать персонажа", () => newAnketa(), list.length ? "wide" : "wide on"),
-    el("div", { className: "two" }, bt(m.rest ? "Мой рест" : "Взять рест", e => toBot("rest", e.currentTarget)), bt("Ачивки", e => toBot("ach", e.currentTarget)), bt("Оформление", e => toBot("look", e.currentTarget)), A.people ? bt("Аватарка", () => push(faceView())) : bt("Все персонажи", () => push(charsView))),
-    h3("Посты за 14 дней"), m.days.some(Boolean) ? bars(m.days.map((n, i) => [n, new Date(Date.now() - (13 - i) * 864e5).getDate(), i === 13]), top, "постов") : dim("За две недели постов нет."),
+    el("div", { className: "two" }, bt(draftName() ? "Дописать анкету" : "Создать персонажа", () => newAnketa(), list.length ? "" : "on"), bt(m.rest ? "Мой рест" : "Взять рест", e => toBot("rest", e.currentTarget))),
     h3("Ждут твоего ответа"), ...m.debts.length ? m.debts.map(d => line(ava(A.chars.find(c => c.name === d.who) || { name: d.who, f: "" }), d.who, `ждёт: ${d.to}, ${d.ago}${d.more > 0 ? `, и ещё ${d.more}` : ""}`, tagged("открыть"), () => outside(d.url))) : [dim("Долгов нет.")],
-    h3("Мои персонажи"), ...list.map(c => charLine(c, [c.f, (spotOf(c.id) || {}).name || "места нет"].join(", "), more())), ...list.length ? [] : [dim("Персонажей пока нет. Создай первого: это анкета из пяти коротких страниц.")],
+    h3("Мои персонажи"), ...list.map(myLine), ...list.length ? [] : [dim("Персонажей пока нет. Создай первого: это анкета из пяти коротких страниц.")],
     ...A.news.map(n => line(ava({ name: n || "?", f: "" }), n, "анкета на проверке")),
-    null] };
+    h3("Посты за 14 дней"), m.days.some(Boolean) ? bars(m.days.map((n, i) => [n, new Date(Date.now() - (13 - i) * 864e5).getDate(), i === 13]), top, "постов") : dim("За две недели постов нет.")] };
 }
+function myLine(c) { // нет арта - кнопка сразу на страницу с фото
+  const sub = [c.f, (spotOf(c.id) || {}).name || "места нет"].join(", "); if (!(A.me.bare || []).includes(c.id) || A.wait.includes(c.id)) return charLine(c, sub, more());
+  return el("div", { className: "line" }, ava(c), el("button", { className: "t bare", onclick: () => push(charView(c.id)) }, el("b", { textContent: c.name }), el("em", { textContent: sub })), bt("Добавить арт", () => editAnketa(c.id), "tag"));
+}
+const mySettings = () => ({ title: "Настройки", body: [
+  A.people ? line(null, "Аватарка", "чьё фото стоит в профиле", more(), () => push(faceView())) : null,
+  line(null, "Карточка", "придёт в личку, её можно переслать", more(), e => toBot("card", e.currentTarget)),
+  line(null, "Оформление", "ачивки на карточке, часовой пояс, вид", more(), e => toBot("look", e.currentTarget)),
+  dim("Карточка и оформление откроются в личке с ботом.")] });
 function bars(list, top, what) { // [[число, подпись, выделить]]
   return el("div", { className: "bars" }, ...list.map(([n, t, on]) => { const b = el("div", { title: `${n} ${what}` }, t ? el("b", { textContent: n }) : null, el("i", { className: on ? "on" : "", style: `height:${Math.max(n ? 6 : 2, Math.round(n / top * 64))}px` }), t ? el("span", { textContent: t }) : null); b.setAttribute("aria-label", `${t} ${n} ${what}`); return b; }));
 }
@@ -264,8 +299,8 @@ function sorolView() {
   const set = k => v => { flt[k] = v; redraw(); };
   return { title: "Соролы", body: [
     el("div", { className: "two" }, bt("Подать заявку", () => push(sorolForm({})), "on"), my.length ? bt(`Мои заявки: ${my.length}`, () => push(mySorols)) : null),
-    el("div", { className: "chips" }, chip("Все", !any, () => { Object.assign(flt, { near: false, f: "", theme: "", volume: "" }); redraw(); }), chip("Рядом", flt.near, () => { if (!spots.length) return say("Сначала поставь своего персонажа на карту: Я, твой персонаж, \"Поставить на карту\"", 7000); flt.near = !flt.near; redraw(); }),
-      chipSelect("Фракция", "Фракция", [...new Set(all.map(r => r.f))].filter(Boolean).sort(), flt.f, set("f")), chipSelect("Тема", "Тема", [...new Set([...A.themes, ...all.flatMap(r => r.themes)])], flt.theme, set("theme")), chipSelect("Объём", "Объём", A.volumes.map(v => v[1]), flt.volume, set("volume"))),
+    el("div", { className: "chips" }, chip("Все", !any, () => { Object.assign(flt, { near: false, f: "", theme: "", volume: "" }); redraw(); }), chip("Рядом", flt.near, () => { if (!spots.length) return say("Сначала поставь своего персонажа на карту: Я, твой персонаж, \"Поставить на карту\"", 7000); flt.near = !flt.near; redraw(); }), filterBt("sorol", flt.f || flt.theme || flt.volume)),
+    filterOn === "sorol" || flt.f || flt.theme || flt.volume ? el("div", { className: "chips" }, chipSelect("Фракция", "Фракция", [...new Set(all.map(r => r.f))].filter(Boolean).sort(), flt.f, set("f")), chipSelect("Тема", "Тема", [...new Set([...A.themes, ...all.flatMap(r => r.themes)])], flt.theme, set("theme")), chipSelect("Объём", "Объём", A.volumes.map(v => v[1]), flt.volume, set("volume"))) : null,
     ...list.map(sorolCard), list.length ? null : el("div", { className: "card" }, el("p", { textContent: any ? "По этому фильтру заявок нет." : "Сейчас чужих заявок нет." }), dim(any ? "Нажми \"Все\", чтобы увидеть остальные." : "Подай свою, и найдут тебя.")),
   ] };
 }
@@ -362,6 +397,7 @@ new MutationObserver(backButton).observe($("sheet"), { attributes: true, attribu
   let seen = null; try { seen = localStorage.getItem(SEEN); } catch { /* нет хранилища */ } isNew = !seen && !helped().news; if (seen) drawNav();
   const ok = await loadApp(); if (!A) { if (ok && seen) { document.body.classList.remove("app"); for (const i of ["nav", "page", "foot", "bWeather", "bHelp"]) $(i).hidden = true; tab = "map"; } return; }
   while (!D) await wait(100); drawNav(); if (tab !== "map") redraw();
+  const toArt = +(location.hash.match(/[#&]c=(\d+)/) || [])[1]; if (mine() && A.mine.includes(toArt)) { openTab("me"); editAnketa(toArt); } // сюда ведёт кнопка из личного сообщения бота
   while (!map || !map.getSource || !map.getSource("terr") || !terrs.length) await wait(150); drawWho();
   if (canEdit && !dirty && !editing && readyWhat()) { hint(`На карте ещё нет ${readyWhat()}`); $("hint").append(bt("Добавить для всех", addReady)); }
   if (!mine() && !location.hash.includes("p=")) { let old_ = 1; try { old_ = sessionStorage.getItem("ew-hello"); sessionStorage.setItem("ew-hello", "1"); } catch { /* нет хранилища */ } if (!old_ && tab === "map") openTab("join"); }
