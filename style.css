@@ -120,6 +120,7 @@ button.tag{border:0;min-height:44px;padding:3px 10px}
 .cast button{display:flex;align-items:center;gap:9px;width:100%;min-height:44px;padding:4px 8px;border:0;background:none;font-size:15px;text-align:left;color:var(--text);opacity:1}.cast button[aria-pressed=true]{background:#2b3a49}.cast i{flex:none;width:12px;height:12px;border-radius:4px}.cast b{margin-left:auto}.cast em{font-style:normal;color:var(--dim);font-size:13px;width:36px;text-align:right}
 .fbar{display:grid;grid-template-columns:118px 1fr;gap:10px;align-items:center;width:100%;min-height:44px;padding:0;border:0;border-radius:0;background:none;font-size:14px;line-height:1.15;text-align:left}.fbar span{min-width:0;overflow-wrap:anywhere}.fbar span+span{display:flex;align-items:center;gap:2px}.fbar i{height:13px;min-width:4px}.fbar i:last-of-type{border-radius:0 4px 4px 0}.fbar b{margin-left:7px}
 @media(max-width:350px){.cast{gap:8px}.cast svg{width:112px;height:112px}.cast button{gap:6px;padding:4px;font-size:14px}.cast em{width:auto}}
+.ver{margin:18px 0 0;text-align:center;font-size:11px;color:var(--dim);opacity:.7}
 .bars.week i{width:26px;margin:0 auto}
 .bars{display:flex;align-items:flex-end;gap:4px}
 .bars div{flex:1;min-width:0;text-align:center}.bars i{display:block;background:#4b9bc8;border-radius:3px 3px 0 0}.bars i.on{background:var(--hot)}

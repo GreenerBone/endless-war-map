@@ -286,11 +286,12 @@ function myLine(c) { // нет арта - кнопка сразу на стра�
   const sub = [c.f, (spotOf(c.id) || {}).name || "места нет"].join(", "); if (!(A.me.bare || []).includes(c.id) || A.wait.includes(c.id)) return charLine(c, sub, more());
   return el("div", { className: "line" }, ava(c), el("button", { className: "t bare", onclick: () => push(charView(c.id)) }, el("b", { textContent: c.name }), el("em", { textContent: sub })), bt("Добавить арт", () => editAnketa(c.id), "tag"));
 }
+const PAGE_V = (document.currentScript.src.match(/\?(\d+)/) || [])[1] || "?"; // тот же номер, что у скриптов в index.html
 const mySettings = () => ({ title: "Настройки", body: [
   A.people ? line(null, "Аватарка", "чьё фото стоит в профиле", more(), () => push(faceView())) : null,
   line(null, "Карточка", "придёт в личку, её можно переслать", more(), e => toBot("card", e.currentTarget)),
   line(null, "Оформление", "ачивки на карточке, часовой пояс, вид", more(), e => toBot("look", e.currentTarget)),
-  dim("Карточку и оформление бот пришлёт в личку.")] });
+  dim("Карточку и оформление бот пришлёт в личку."), el("p", { className: "ver", textContent: "v" + PAGE_V })] });
 function bars(list, top, what) { // [[число, подпись, выделить]]
   return el("div", { className: "bars" }, ...list.map(([n, t, on]) => { const b = el("div", { title: `${n} ${what}` }, t ? el("b", { textContent: n }) : null, el("i", { className: on ? "on" : "", style: `height:${Math.max(n ? 6 : 2, Math.round(n / top * 64))}px` }), t ? el("span", { textContent: t }) : null); b.setAttribute("aria-label", `${t} ${n} ${what}`); return b; }));
 }
