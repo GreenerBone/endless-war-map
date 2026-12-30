@@ -82,8 +82,8 @@ async function toBot(what, b, id) { // бот сам шлёт экран в ли
     for (let n = 0; n < 2 && (!n || code === 400); n++) { if (n) await wait(1200); [code, j] = await ask("", JSON.stringify({ do: "show", what, id })); }
   } catch { return say("Бот не отвечает. Проверь интернет и попробуй ещё раз", 7000); } finally { b.disabled = false; }
   if (code !== 200 && code !== 400) return say(j.error || "Не получилось. Попробуй ещё раз", 7000);
-  if (code === 200) { say("Это открывается в личке с ботом. Перехожу туда..."); await wait(1500); }
-  outside(`https://t.me/${A.bot}${code === 200 ? "" : `?start=${{ card: "profile", look: "profile" }[what] || what}`}`); if (code === 200 && tg && tg.initData) tg.close();
+  if (code === 400) return outside(`https://t.me/${A.bot}?start=${{ card: "profile", look: "profile" }[what] || what}`);
+  say("Прислал в личку с ботом", 9000); $("toast").append(bt("Открыть чат", () => { say(""); outside(`https://t.me/${A.bot}`); if (tg && tg.initData) tg.close(); })); // сами не закрываемся: человек мог ещё не закончить здесь
 }
 
 // ---------- части страниц ----------
@@ -285,7 +285,7 @@ const mySettings = () => ({ title: "Настройки", body: [
   A.people ? line(null, "Аватарка", "чьё фото стоит в профиле", more(), () => push(faceView())) : null,
   line(null, "Карточка", "придёт в личку, её можно переслать", more(), e => toBot("card", e.currentTarget)),
   line(null, "Оформление", "ачивки на карточке, часовой пояс, вид", more(), e => toBot("look", e.currentTarget)),
-  dim("Карточка и оформление откроются в личке с ботом.")] });
+  dim("Карточку и оформление бот пришлёт в личку.")] });
 function bars(list, top, what) { // [[число, подпись, выделить]]
   return el("div", { className: "bars" }, ...list.map(([n, t, on]) => { const b = el("div", { title: `${n} ${what}` }, t ? el("b", { textContent: n }) : null, el("i", { className: on ? "on" : "", style: `height:${Math.max(n ? 6 : 2, Math.round(n / top * 64))}px` }), t ? el("span", { textContent: t }) : null); b.setAttribute("aria-label", `${t} ${n} ${what}`); return b; }));
 }
