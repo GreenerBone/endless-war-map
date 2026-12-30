@@ -129,21 +129,26 @@ async function loadChar(id, again) {
   const got = async more_ => { const [code, j] = await ask(`/char?id=${id}${more_ ? "&more=1" : ""}`); if (code !== 200) throw Error(j.error); pages.set(id, j); return j; };
   if (pages.has(id) && !again) return pages.get(id); return got();
 }
+function heroOf(c, p) { // большое фото наверху
+  const face = c.ava || p && p.pics.find(x => x.t === "photo"); if (!face) return null;
+  const b = el("button", { className: "face", onclick: () => p && viewPics(p.pics.length ? p.pics : [face], Math.max(0, p.pics.findIndex(x => x.v === face.v)), p.link) }, el("img", { src: picUrl(face), alt: "Фото: " + c.name })); b.firstChild.onerror = () => b.remove(); return b;
+}
+const artsOf = p => p && (p.pics.length || p.more) ? [h3(p.pics.length ? `Арты: ${p.pics.length}` : "Арты"), p.pics.length ? el("div", { className: "arts" }, ...p.pics.map((x, i) => thumb(x, () => viewPics(p.pics, i, p.link)))) : dim("Ищу фото в канале...")] : null;
 const LONG = 220;
 function charView(id) {
   return () => {
     const c = charBy(id), p = pages.get(id), own = mine() && A.mine.includes(id), at = c && spotOf(id); if (!c) return { title: "Персонаж", body: [dim("Этого персонажа уже нет.")] };
     if (!p) loadChar(id).then(() => redrawIf(id), e => say(e.message && !/fetch|abort|signal/i.test(e.message) ? e.message : "Анкета не загрузилась. Проверь интернет"));
     else if (p.more && !p.asked) { p.asked = true; ask(`/char?id=${id}&more=1`).then(([code, j]) => { if (code === 200) { j.asked = true; pages.set(id, j); redrawIf(id); } }, () => {}); } // фото старой анкеты бот ищет в канале
-    const face = c.ava || p && p.pics.find(x => x.t === "photo"), f = p && p.fields || {}, about = f["Краткая предыстория"] || f["Характер"] || f["Внешний вид"] || "", req = mine() && seeks(id);
-    const hero = face && el("button", { className: "face", onclick: () => p && viewPics(p.pics.length ? p.pics : [face], Math.max(0, p.pics.findIndex(x => x.v === face.v)), p.link) }, el("img", { src: picUrl(face), alt: "Фото: " + c.name })); if (hero) hero.firstChild.onerror = () => hero.remove();
+    const f = p && p.fields || {}, about = f["Краткая предыстория"] || f["Характер"] || f["Внешний вид"] || "", req = mine() && seeks(id);
+    const hero = heroOf(c, p);
     return { hero, title: c.name, body: [
       el("div", { className: "sub" }, el("span", { textContent: [kindOf(c), c.f].filter(Boolean).join(", ") }), req ? tagged("ищет сорола") : null),
       stats([c.n, plural(c.n, "пост", "поста", "постов")], [c.idle === null ? "-" : c.idle ? `${c.idle} дн` : "сегодня", c.idle === null ? "ещё не писал" : c.idle ? "назад писал" : "писал"], ...mine() ? [[at ? at.name || "есть" : "нет", "место на карте"]] : []),
       own && A.wait.includes(id) ? note("Правка анкеты ждёт админов. Пока видна прежняя анкета.") : null,
       about ? [h3("Описание"), el("p", { textContent: about.length > LONG ? about.slice(0, LONG).replace(/\s+\S*$/, "") + "..." : about })] : null,
       p && Object.keys(f).length ? line(null, "Вся анкета", "", more(), () => push(ankView(id))) : p ? dim("Текста анкеты у бота нет.") : dim("Загружаю анкету..."),
-      p && (p.pics.length || p.more) ? [h3(p.pics.length ? `Арты: ${p.pics.length}` : "Арты"), p.pics.length ? el("div", { className: "arts" }, ...p.pics.map((x, i) => thumb(x, () => viewPics(p.pics, i, p.link)))) : dim("Ищу фото в канале...")] : null,
+      artsOf(p),
       p && p.by ? dim("Чей: " + p.by) : null,
       el("div", { className: "two" }, at ? bt("На карте", () => toMap(() => showSpot(id))) : null, own ? bt(at ? "Переставить" : "Поставить на карту", () => toMap(() => putMode(id))) : null, own && at ? bt("Убрать с карты", async e => { if (await act({ do: "where", id }, e.currentTarget)) redraw(); }) : null,
         p && p.link ? bt("Анкета в канале", () => outside(p.link)) : null, p && mine() && (own || A.can) ? bt("Изменить", () => editAnketa(id), "on") : null, own && p && p.pics.some(x => x.t === "photo") ? bt("Аватар", () => push(avaView(id))) : null, own && !req ? bt("Искать сорола", () => push(sorolForm({ id }))) : null, req && !req.my ? bt("Откликнуться", () => push(replyView(req.id)), "on") : null)] };
@@ -168,7 +173,7 @@ function avaView(id, v) { // какое фото и какая его часть
   return () => ({ title: "Аватар: " + c.name, body: x ? [box, el("label", { className: "zoom" }, dim("Приблизить"), zoom), dim("Двигай фото пальцем или мышкой. Так его увидят на карте и в списках."), list.length > 1 ? [h3("Какое фото"), tiles] : null] : [dim("У персонажа пока нет фото.")], foot: x ? [bt("Отмена", back), save] : null });
 }
 const redrawIf = id => { const t = stack[stack.length - 1]; if (tab !== "map" && t && t.char === id || t && tab !== "map" && !$("page").querySelector("input,textarea,select")) { t.y = $("page").scrollTop; redraw(); } };
-const ankView = id => () => { const p = pages.get(id), c = charBy(id); return { title: "Анкета: " + c.name, body: [...Object.entries(p.fields).filter(([, v]) => v).map(([k, v]) => el("div", { className: "field" }, el("em", { textContent: k }), el("p", { textContent: v }))), p.link ? bt("Открыть в канале", () => outside(p.link)) : null] }; };
+const ankView = id => () => { const p = pages.get(id), c = charBy(id); return { hero: heroOf(c, p), title: "Анкета: " + c.name, body: [p.pics.length > 1 || p.more ? artsOf(p) : null, ...Object.entries(p.fields).filter(([, v]) => v).map(([k, v]) => el("div", { className: "field" }, el("em", { textContent: k }), el("p", { textContent: v }))), p.link ? bt("Открыть в канале", () => outside(p.link)) : null] }; };
 function thumb(x, fn) {
   const b = el("button", { className: "art", onclick: fn }); if (x.t === "photo") { const i = el("img", { loading: "lazy", decoding: "async", alt: "" }); i.src = x.url || picUrl(x, true); b.append(i); } else b.append(el("span", { className: "play", textContent: "▶ видео" }));
   b.setAttribute("aria-label", x.t === "photo" ? "Открыть фото" : "Открыть видео"); return b;
