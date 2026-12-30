@@ -227,7 +227,7 @@ function charView(id) {
         p && p.link ? bt("Анкета в канале", () => outside(p.link)) : null, p && mine() && (own || A.can) ? bt("Изменить", () => editAnketa(id), "on") : null, own && p && p.pics.some(x => x.t === "photo") ? bt("Аватар", () => push(avaView(id))) : null, own && !req ? bt("Искать сорола", () => push(sorolForm({ id }))) : null, !own && !req && (manOf(id) || {}).bot ? bt("Предложить сорол", () => push(offerView(manOf(id).id, id)), "on") : null, req && !req.my ? bt("Откликнуться", () => push(replyView(req.id)), "on") : null),
       own && A.wait.includes(id) ? note("Правка анкеты ждёт админов. Пока видна прежняя анкета.") : null,
       about ? [h3("Описание"), el("p", { textContent: about.length > LONG ? about.slice(0, LONG).replace(/\s+\S*$/, "") + "..." : about })] : null,
-      p && Object.keys(f).length ? line(null, "Вся анкета", "", more(), () => push(ankView(id))) : p ? dim("Текста анкеты у бота нет.") : dim("Загружаю анкету..."),
+      p && (Object.keys(f).length || p.text) ? line(null, "Вся анкета", "", more(), () => push(ankView(id))) : p ? dim("Бот не нашёл пост этой анкеты в канале.") : dim("Загружаю анкету..."),
       artsOf(p),
       manOf(id) ? [h3("Чей персонаж"), manLine(manOf(id))] : p && p.by ? dim("Чей: " + p.by) : null] };
   };
@@ -251,7 +251,7 @@ function avaView(id, v) { // какое фото и какая его часть
   return () => ({ title: "Аватар: " + c.name, body: x ? [box, el("label", { className: "zoom" }, dim("Приблизить"), zoom), dim("Двигай фото пальцем или мышкой. Так его увидят на карте и в списках."), list.length > 1 ? [h3("Какое фото"), tiles] : null] : [dim("У персонажа пока нет фото.")], foot: x ? [bt("Отмена", back), save] : null });
 }
 const redrawIf = id => { const t = stack[stack.length - 1]; if (tab !== "map" && t && t.char === id || t && tab !== "map" && !$("page").querySelector("input,textarea,select")) { t.y = $("page").scrollTop; redraw(); } };
-const ankView = id => () => { const p = pages.get(id), c = charBy(id); return { hero: heroOf(c, p), title: "Анкета: " + c.name, body: [p.link ? bt("Открыть в канале", () => outside(p.link)) : null, p.pics.length > 1 || p.more ? artsOf(p) : null, ...Object.entries(p.fields).filter(([, v]) => v).map(([k, v]) => el("div", { className: "field" }, el("em", { textContent: k }), el("p", { textContent: v })))] }; };
+const ankView = id => () => { const p = pages.get(id), c = charBy(id); return { hero: heroOf(c, p), title: "Анкета: " + c.name, body: [p.link ? bt("Открыть в канале", () => outside(p.link)) : null, p.pics.length > 1 || p.more ? artsOf(p) : null, Object.keys(p.fields).length ? null : el("p", { className: "raw", textContent: p.text }), ...Object.entries(p.fields).filter(([, v]) => v).map(([k, v]) => el("div", { className: "field" }, el("em", { textContent: k }), el("p", { textContent: v })))] }; };
 function thumb(x, fn) {
   const b = el("button", { className: "art", onclick: fn }); if (x.t === "photo") { const i = el("img", { loading: "lazy", decoding: "async", alt: "" }); i.src = x.url || picUrl(x, true); b.append(i); } else b.append(el("span", { className: "play", textContent: "▶ видео" }));
   b.setAttribute("aria-label", x.t === "photo" ? "Открыть фото" : "Открыть видео"); return b;
@@ -371,7 +371,7 @@ function drawWho() { // метки персонажей: рядом стоящи
   const list = Object.entries(A.where || {}).map(([id, w]) => [charBy(+id), w]).filter(([c]) => c), data = fc(list.map(([c, w]) => feat("Point", w.at, { id: c.id, p: faces.get(faceKey(c)) || "", l: faces.get(faceKey(c)) ? "" : [...c.name][0].toUpperCase(), c: facColor(c.f), o: c.idle === null || c.idle > 30 ? .5 : 1 }))); // бледнеет, если персонаж месяц не писал
   loadFaces(list);
   if (map.getSource("who")) return map.getSource("who").setData(data);
-  map.addSource("who", { type: "geojson", data, cluster: true, clusterRadius: 34, clusterMaxZoom: 13 }); const many = ["has", "point_count"], tone = ["case", many, 1, ["get", "o"]];
+  map.addSource("who", { type: "geojson", data, cluster: true, clusterRadius: 34, clusterMaxZoom: 16 }); const many = ["has", "point_count"], tone = ["case", many, 1, ["get", "o"]];
   map.addLayer({ id: "who", type: "circle", source: "who", paint: { "circle-radius": ["case", many, 14, ["==", ["get", "p"], ""], 14, 17], "circle-color": ["case", many, "#eef3f6", ["get", "c"]], "circle-stroke-color": ["case", many, "#17212b", "#fff"], "circle-stroke-width": 2.5, "circle-opacity": tone, "circle-stroke-opacity": tone } });
   map.addLayer({ id: "who-text", type: "symbol", source: "who", layout: { "icon-image": ["case", many, "", ["get", "p"]], "icon-allow-overlap": true, "text-field": ["case", many, ["to-string", ["get", "point_count"]], ["get", "l"]], "text-font": ["Noto Sans Bold"], "text-size": 14, "text-allow-overlap": true }, paint: { "icon-opacity": tone, "text-color": ["case", many, "#17212b", "#fff"], "text-halo-color": "rgba(16,22,27,.6)", "text-halo-width": ["case", many, 0, 1] } });
 }

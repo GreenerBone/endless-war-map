@@ -18,7 +18,7 @@ function newAnketa({ f, rid, word, to } = {}) {
 async function editAnketa(id) {
   if (A.wait.includes(id)) return say("Прошлая правка этой анкеты ещё ждёт админов");
   let p; say("Открываю анкету..."); try { p = await loadChar(id, true); if (p.more) { const [code, j] = await ask(`/char?id=${id}&more=1`); if (code === 200) pages.set(id, p = j); } } catch { return say("Анкета не загрузилась. Проверь интернет"); }
-  if (!Object.keys(p.fields).length) return say("Текста этой анкеты у бота нет. Поправь её через бота", 7000); if (p.more) return say("Не нашёл фото этой анкеты в канале. Попробуй чуть позже", 7000);
+  if (!Object.keys(p.fields).length) return say(p.text ? "Бот не узнал поля этой анкеты. Поправь её прямо в канале" : "Бот не нашёл пост этой анкеты в канале", 7000); if (p.more) return say("Не нашёл фото этой анкеты в канале. Попробуй чуть позже", 7000);
   const key = "ew-ank-" + id, d = readDraft(key); say(""); F = d && same(d.was, p.fields) && same(d.wasPics, p.pics) ? d : { key, id, name: charBy(id).name, was: p.fields, wasPics: p.pics, fields: { ...p.fields }, pics: [...p.pics], step: 0 }; push(formView);
 }
 const needs = k => !(A.fields.find(x => x[0] === k) || [, true])[1] || k === "Вид" && isBeast(), isBeast = () => /^зверол/.test(low(F.fields["Раса"])), isMut = () => /^мутант/.test(low(F.fields["Раса"])); // "Вид" нужен только зверолюду
