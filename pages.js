@@ -28,6 +28,9 @@ const loadApp = () => loading ||= (async () => {
 })().finally(() => { loading = null; });
 let sayT;
 function say(t, ms = 4500) { $("toast").textContent = t; $("toast").hidden = !t; clearTimeout(sayT); sayT = setTimeout(() => { $("toast").hidden = true; }, ms); }
+$("toast").onclick = () => say(""); // нажал на надпись - убрал
+const dropToast = () => { if ($("toast").firstElementChild) say(""); }; // надпись с кнопками не ходит за человеком на другие страницы
+document.addEventListener("pointerdown", e => { if (!$("toast").contains(e.target)) dropToast(); }, true);
 async function act(q, b, lost = "Бот не отвечает. Проверь интернет и попробуй ещё раз") { // просьба боту; true - сделано
   if (b) { if (b.disabled) return false; b.disabled = true; }
   try {
@@ -56,6 +59,7 @@ function openTab(k) {
 }
 function push(view) { if (tab !== "map") stack[stack.length - 1].y = $("page").scrollTop; else if (stack.length) tab = stack.tab; else { tab = TABS().at(-1); fromMap = true; } stack.push({ view, y: 0 }); drawNav(); redraw(); }
 function back() {
+  dropToast();
   if (!$("viewer").hidden) return closeViewer();
   if (tab === "map") { if (!$("sheet").hidden) return $("bClose").click(); if (stack.length) { tab = stack.tab || "me"; drawNav(); return redraw(); } return; }
   if (stack.length > 1) { stack.pop(); redraw(); } else openTab("map");
@@ -83,7 +87,8 @@ async function toBot(what, b, id) { // бот сам шлёт экран в ли
   } catch { return say("Бот не отвечает. Проверь интернет и попробуй ещё раз", 7000); } finally { b.disabled = false; }
   if (code !== 200 && code !== 400) return say(j.error || "Не получилось. Попробуй ещё раз", 7000);
   if (code === 400) return outside(`https://t.me/${A.bot}?start=${{ card: "profile", look: "profile" }[what] || what}`);
-  say("Прислал в личку с ботом", 9000); $("toast").append(bt("Открыть чат", () => { say(""); outside(`https://t.me/${A.bot}`); if (tg && tg.initData) tg.close(); })); // сами не закрываемся: человек мог ещё не закончить здесь
+  const x = bt("✕", () => say("")); x.setAttribute("aria-label", "Закрыть");
+  say("Прислал в личку с ботом", 6000); $("toast").append(bt("Открыть чат", () => { say(""); outside(`https://t.me/${A.bot}`); if (tg && tg.initData) tg.close(); }), x); // сами не закрываемся: человек мог ещё не закончить здесь
 }
 
 // ---------- части страниц ----------
