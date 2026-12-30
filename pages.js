@@ -54,13 +54,13 @@ function svg(d, size = 24) {
 const ROOTS = { sorol: () => sorolView(), chars: () => charsView(), people: () => peopleRoot(), world: () => worldView(), me: () => meView(), join: () => joinView() };
 let isNew = false; // приложение на этом устройстве открыли впервые
 function openTab(k) {
-  fromMap = false; stack = k === "map" ? [] : [{ view: ROOTS[k], y: 0 }]; tab = k; if (A) firstVisit(k); drawNav(); redraw(); if (k === "map") greet(isNew);
+  filterOn = ""; fromMap = false; stack = k === "map" ? [] : [{ view: ROOTS[k], y: 0 }]; tab = k; if (A) firstVisit(k); drawNav(); redraw(); if (k === "map") greet(isNew);
   if (k !== "map" && A && Date.now() - appAt > 60000) { const top = stack[0]; loadApp().then(ok => { if (ok && stack.length === 1 && stack[0] === top) redraw(); }); }
 }
 function push(view) { if (tab !== "map") stack[stack.length - 1].y = $("page").scrollTop; else if (stack.length) tab = stack.tab; else { tab = TABS().at(-1); fromMap = true; } stack.push({ view, y: 0 }); drawNav(); redraw(); }
 function back() {
   dropToast();
-  if (!$("viewer").hidden) return closeViewer();
+  if (!$("viewer").hidden) return closeViewer(); if (filterOn) return closeFlt();
   if (tab === "map") { if (!$("sheet").hidden) return $("bClose").click(); if (stack.length) { tab = stack.tab || "me"; drawNav(); return redraw(); } return; }
   if (stack.length > 1) { stack.pop(); redraw(); } else openTab("map");
 }
@@ -114,25 +114,24 @@ function line(left, title, sub, right, fn) { // строка списка
   const n = el(fn ? "button" : "div", { className: "line" }, left, el("span", { className: "t" }, el("b", { textContent: title }), sub ? el("em", { textContent: sub }) : null), right || null); if (fn) n.onclick = fn; return n;
 }
 const more = () => el("i", { className: "more", textContent: "›" }), tagged = t => el("span", { className: "tag", textContent: t });
-const charLine = (c, sub, right) => line(ava(c), c.name, sub || [kindOf(c), c.f].filter(Boolean).join(", "), right || (seeks(c.id) ? tagged("ищет сорола") : more()), () => push(charView(c.id)));
+const charLine = (c, sub, right, own) => { // own - и так ясно, чей
+  const n = line(ava(c), c.name, sub || [kindOf(c), c.f].filter(Boolean).join(", "), right || (seeks(c.id) ? tagged("ищет сорола") : more()), () => push(charView(c.id))), man = !own && manOf(c.id); if (man) n.querySelector(".t").append(el("em", { className: "nick", textContent: man.name })); return n;
+};
 const h3 = t => el("h3", { textContent: t }), dim = t => el("p", { className: "dim", textContent: t }), note = t => el("p", { className: "note", textContent: t });
 const stats = (...l) => el("div", { className: "stats" }, ...l.map(([n, t, bad, fn]) => el(fn ? "button" : "div", fn ? { onclick: fn } : {}, el("b", { textContent: n, className: bad ? "bad" : "" }), el("span", { textContent: t }))));
 let filterOn = ""; // на какой вкладке раскрыты фильтры
-const filterBt = (k, any) => { const b = bt("Фильтр", () => { filterOn = filterOn === k ? "" : k; redraw(); }, "chip" + (any ? " on" : "")); b.setAttribute("aria-expanded", filterOn === k); return b; };
 function segs(names, now, fn) { return el("div", { className: "segs" }, ...names.map(([k, t]) => { const b = bt(t, () => fn(k)); b.setAttribute("aria-pressed", k === now); return b; })); }
-function chipSelect(name, all, options, now, set) {
-  const s = el("select", { className: "chip" + (now ? " on" : ""), onchange: () => set(s.value) }, el("option", { value: "", textContent: all }), ...options.map(o => el("option", { value: o, textContent: o }))); s.value = now; s.setAttribute("aria-label", name); return s;
-}
 const when_ = ts => { const d = Math.floor((Date.now() / 1000 - ts) / 86400); return d < 1 ? "сегодня" : d < 2 ? "вчера" : `${d} ${plural(d, "день", "дня", "дней")}`; };
 
 // ---------- персонажи ----------
-let charQ = "", charF = "", charR = "", charP = "";
+let charQ = "";
 const restText = p => p.till === undefined ? "Сейчас в ресте" : !p.till ? "В ресте, бессрочно" : `В ресте до ${new Date(p.till + "T12:00").toLocaleDateString("ru", { day: "numeric", month: "long" })}, ${p.left ? `осталось ${p.left} ${plural(p.left, "день", "дня", "дней")}` : "последний день"}`;
+const charKinds = list => [["Фракция", "f", counted(list.map(c => c.f))], ["Раса", "r", counted(list.map(c => low(c.race)), raceName)]];
 function charsView() {
-  const who = (A.people || []).find(p => p.name === charP), list = el("div"), q = textInput(charQ, () => {}), fs = [...new Set(A.chars.map(c => c.f))].sort((a, b) => a.localeCompare(b)), rs = [...new Set(A.chars.map(c => low(c.race)).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-  const fill = () => { charQ = q.value; const t = low(charQ.trim()), hit = A.chars.filter(c => (!charF || c.f === charF) && (!charR || low(c.race) === charR) && (!who || who.chars.includes(c.id)) && low(`${c.name} ${c.race} ${c.animal} ${(manOf(c.id) || {}).name || ""}`).includes(t)).sort((a, b) => a.name.localeCompare(b.name)); list.replaceChildren(...hit.map(c => charLine(c)), ...hit.length ? [] : [dim("Никого не нашлось")]); };
+  const list = el("div"), q = textInput(charQ, () => {}), hit = () => A.chars.filter(c => inFlt(charFlt, c, (manOf(c.id) || {}).name));
+  const fill = () => { charQ = q.value; const t = low(charQ.trim()), got = hit().filter(c => low(`${c.name} ${c.race} ${c.animal} ${(manOf(c.id) || {}).name || ""}`).includes(t)).sort((a, b) => a.name.localeCompare(b.name)); list.replaceChildren(...got.map(c => charLine(c)), ...got.length ? [] : [dim("Никого не нашлось")]); };
   q.placeholder = A.people ? "Имя, раса, вид или @ник" : "Имя, раса или вид"; q.type = "search"; q.oninput = fill; fill();
-  return { title: `Персонажи: ${A.chars.length}`, body: [el("div", { className: "find" }, q, filterBt("chars", charF || charR || who)), filterOn === "chars" || charF || charR || who ? el("div", { className: "chips" }, chipSelect("Фракция", "Фракция", fs, charF, v => { charF = v; redraw(); }), chipSelect("Раса", "Раса", rs, charR, v => { charR = v; redraw(); }), A.people ? chipSelect("Участник", "Участник", A.people.map(p => p.name), who ? charP : "", v => { charP = v; redraw(); }) : null) : null, list] };
+  return { title: `Персонажи: ${A.chars.length}`, body: [el("div", { className: "find" }, q, fltBt("chars", charFlt)), fltChips(charFlt), list, filterOn === "chars" ? fltBox(charFlt, () => hit().length, ...charKinds(A.chars)) : null] };
 }
 
 // ---------- участники ----------
@@ -153,16 +152,13 @@ function peopleRoot() {
 const KINDSTAT = { "человек": ["Люди", "#338ced"], "зверолюд": ["Зверолюди", "#e76624"], "мутант": ["Мутанты", "#00a888"] }, NORACE = ["Не указано", "#5c6b7a"]; // цвета те же, что в /stats
 let statTab = "c", statR = ""; // что открыто; выбранная раса
 const statChips = () => el("div", { className: "chips" }, ...[["c", "Состав"], ["w", "Неделя"]].map(([k, t]) => { const b = bt(t, () => { statTab = k; redraw(); }, "chip" + (statTab === k ? " on" : "")); b.setAttribute("aria-pressed", statTab === k); return b; }));
-const showChars = (f, r) => { charF = f; charR = r; charP = charQ = ""; folkTab = "c"; stack[0].y = 0; redraw(); };
+const showChars = r => { fltClear(charFlt); charFlt.r.push(r); charQ = ""; folkTab = "c"; stack[0].y = 0; redraw(); };
 function castStats() { // круг - расы, полосы - фракции
-  const race = c => KINDSTAT[low(c.race)] ? low(c.race) : "", all = A.chars.length, by = [...Object.keys(KINDSTAT), ""].map(r => [r, ...KINDSTAT[r] || NORACE, A.chars.filter(c => race(c) === r).length]).filter(x => x[3]); if (!all) return [dim("Персонажей пока нет.")];
-  if (!by.some(x => x[0] === statR)) statR = ""; const now = by.find(x => x[0] === statR && x[0]); let at = 0;
-  const ring = by.map(([r, , c, n]) => { const p = n / all * 100, s = `<circle cx="60" cy="60" r="48" fill="none" stroke="${c}" stroke-width="17" pathLength="100" stroke-dasharray="${by.length > 1 ? Math.max(p - 1, .5) : 100} 100" stroke-dashoffset="${-at}"${now && r !== statR ? " opacity=\".22\"" : ""}/>`; at += p; return s; }).join(""), pic = el("span");
-  pic.innerHTML = `<svg viewBox="0 0 120 120" aria-hidden="true"><g transform="rotate(-90 60 60)">${ring}</g><text x="60" y="${now ? 62 : 63}" class="n">${now ? now[3] : all}</text><text x="60" y="79" class="s">${now ? `из ${all}` : plural(all, "персонаж", "персонажа", "персонажей")}</text></svg>`; // чужих слов здесь нет, только числа
+  if (!A.chars.length) return [dim("Персонажей пока нет.")];
+  const [by, now, race, pic] = raceRing(A.chars, statR, r => stay(() => { statR = r; })); if (!now) statR = "";
   const fs = [...new Set(A.chars.map(c => c.f))].map(f => [f, by.map(([r, , c]) => [c, now && r !== statR ? 0 : A.chars.filter(x => x.f === f && race(x) === r).length])]).map(([f, l]) => [f, l, l.reduce((s, x) => s + x[1], 0)]).filter(x => x[2]).sort((a, b) => b[2] - a[2] || a[0].localeCompare(b[0])), top = fs[0][2];
-  return [el("div", { className: "cast" }, pic.firstChild, el("div", {}, ...by.map(([r, t, c, n]) => { const b = el("button", { onclick: () => { statR = statR === r ? "" : r; stack[0].y = $("page").scrollTop; redraw(); }, disabled: !r }, el("i", { style: "background:" + c }), t, el("b", { textContent: n }), el("em", { textContent: Math.round(n / all * 100) + "%" })); b.setAttribute("aria-pressed", !!r && r === statR); return b; }))),
-    now ? bt(`Показать этих персонажей: ${now[3]}`, () => showChars("", statR), "wide on") : null, h3(now ? `${now[1]} по фракциям` : "По фракциям"),
-    ...fs.map(([f, l, n]) => el("button", { className: "fbar", onclick: () => showChars(f, statR) }, el("span", { textContent: f || "Без фракции" }), el("span", {}, ...l.filter(x => x[1]).map(([c, k]) => el("i", { style: `background:${c};width:calc(${(k / top).toFixed(3)} * (100% - 36px))` })), el("b", { textContent: n })))), dim("Нажми на расу или фракцию, чтобы увидеть, кто в ней.")];
+  return [pic, now ? bt(`Показать этих персонажей: ${now[3]}`, () => showChars(statR), "wide on") : null, h3(now ? `${now[1]} по фракциям` : "По фракциям"),
+    ...fs.map(([f, l, n]) => el("button", { className: "fbar", onclick: () => push(factionPage(f, statR)) }, el("span", { textContent: f || "Без фракции" }), el("span", {}, ...l.filter(x => x[1]).map(([c, k]) => el("i", { style: `background:${c};width:calc(${(k / top).toFixed(3)} * (100% - 36px))` })), el("b", { textContent: n })))), dim("Нажми на фракцию, чтобы увидеть, кто в ней.")];
 }
 function weekStats() { // общий итог, первые трое и своё число: места всех остальных никому не показываем
   const { days, chars, new: fresh } = A.pulse, sum = days.reduce((a, b) => a + b, 0), best = A.people.filter(p => p.week).sort((a, b) => b.week - a.week || a.name.localeCompare(b.name)).slice(0, 3), day = i => new Date(Date.now() - (6 - i) * 864e5).toLocaleDateString("ru", { weekday: "short" });
@@ -184,17 +180,17 @@ const manView = id => () => {
     stats([p.week, plural(p.week, "пост за неделю", "поста за неделю", "постов за неделю")], [n, plural(n, "персонаж", "персонажа", "персонажей")], [p.ach, plural(p.ach, "ачивка", "ачивки", "ачивок")]),
     p.rest ? note(restText(p)) : null, A.staff ? [dim(seenText(p)), bt("Карточка для команды", e => toBot("who", e.currentTarget, id), "wide")] : null,
     p.my ? dim("Так тебя видят другие.") : el("div", { className: "two" }, nick ? bt("Написать", () => outside("https://t.me/" + nick)) : null, p.bot ? bt("Предложить сорол", () => push(offerView(id)), "on") : null),
-    h3("Персонажи"), ...p.chars.map(charBy).filter(Boolean).map(c => charLine(c)), reqs.length ? [h3("Ищет сорола"), ...reqs.map(sorolCard)] : null] };
+    h3("Персонажи"), ...p.chars.map(charBy).filter(Boolean).map(c => charLine(c, "", null, true)), reqs.length ? [h3("Ищет сорола"), ...reqs.map(sorolCard)] : null] };
 };
-function offerView(id, with_ = 0) {
-  const own = myChars(); let mine_ = own.length ? own[0].id : 0, word = "";
+function offerView(id, with_ = 0, mine0 = 0, done) {
+  const own = myChars(); let mine_ = mine0 || (own.length ? own[0].id : 0), word = "";
   return () => {
     const p = manBy(id); if (!p) return { title: "Предложить сорол", body: [dim("У этого участника больше нет персонажей.")] };
     const w = textInput(word, () => {}, "textarea", 300); w.oninput = () => { word = w.value; }; w.placeholder = "Например: встретимся у кордона?";
     return { title: "Предложить сорол", body: [dim(`Кому: ${p.name}. Бот пришлёт это в личку, с твоим ником.`),
       h3("С кем"), radio("with", [...p.chars.map(charBy).filter(Boolean).map(c => [c.id, withAva(c)]), [0, plain("Всё равно", "на выбор участника")]], with_, v => { with_ = v; }),
       own.length ? [h3("Твой персонаж"), radio("mine", [...own.map(c => [c.id, withAva(c)]), [0, plain("Ещё не знаю", "")]], mine_, v => { mine_ = v; })] : null, field("Пара слов, если хочешь", w)],
-      foot: [bt("Отмена", back), bt("Отправить", async e => { if (await act({ do: "offer", to: id, with: with_, id: mine_, word }, e.currentTarget)) back(); }, "on")] };
+      foot: [bt("Отмена", back), bt("Отправить", async e => { if (await act({ do: "offer", to: id, with: with_, id: mine_, word }, e.currentTarget)) { if (done) done(); back(); } }, "on")] };
   };
 }
 function faceView() { // чьё фото стоит в профиле
@@ -224,7 +220,7 @@ function charView(id) {
       el("div", { className: "sub" }, el("span", { textContent: [kindOf(c), c.f].filter(Boolean).join(", ") }), req ? tagged("ищет сорола") : null),
       stats([c.n, plural(c.n, "пост", "поста", "постов")], [c.idle === null ? "-" : c.idle ? `${c.idle} дн` : "сегодня", c.idle === null ? "ещё не писал" : c.idle ? "назад писал" : "писал"], ...mine() ? [[at ? at.name || "есть" : "нет", "место на карте"]] : []),
       el("div", { className: "two" }, at ? bt("На карте", () => toMap(() => showSpot(id))) : null, own ? bt(at ? "Переставить" : "Поставить на карту", () => toMap(() => putMode(id))) : null, own && at ? bt("Убрать с карты", async e => { if (await act({ do: "where", id }, e.currentTarget)) redraw(); }) : null,
-        p && p.link ? bt("Анкета в канале", () => outside(p.link)) : null, p && mine() && (own || A.can) ? bt("Изменить", () => editAnketa(id), "on") : null, own && p && p.pics.some(x => x.t === "photo") ? bt("Аватар", () => push(avaView(id))) : null, own && !req ? bt("Искать сорола", () => push(sorolForm({ id }))) : null, !own && !req && (manOf(id) || {}).bot ? bt("Предложить сорол", () => push(offerView(manOf(id).id, id)), "on") : null, req && !req.my ? bt("Откликнуться", () => push(replyView(req.id)), "on") : null),
+        p && p.link ? bt("Анкета в канале", () => outside(p.link)) : null, p && mine() && (own || A.can) ? bt("Изменить", () => editAnketa(id), "on") : null, own && p && p.pics.some(x => x.t === "photo") ? bt("Аватар", () => push(avaView(id))) : null, own && !req ? bt("Искать сорола", () => findSorol(id)) : null, !own && !req && (manOf(id) || {}).bot ? bt("Предложить сорол", () => push(offerView(manOf(id).id, id)), "on") : null, req && !req.my ? bt("Откликнуться", () => push(replyView(req.id)), "on") : null),
       own && A.wait.includes(id) ? note("Правка анкеты ждёт админов. Пока видна прежняя анкета.") : null,
       about ? [h3("Описание"), el("p", { textContent: about.length > LONG ? about.slice(0, LONG).replace(/\s+\S*$/, "") + "..." : about })] : null,
       p && (Object.keys(f).length || p.text) ? line(null, "Вся анкета", "", more(), () => push(ankView(id))) : p ? dim("Бот не нашёл пост этой анкеты в канале.") : dim("Загружаю анкету..."),
@@ -283,7 +279,7 @@ function meView() {
     h3("Посты за 14 дней"), m.days.some(Boolean) ? bars(m.days.map((n, i) => [n, new Date(Date.now() - (13 - i) * 864e5).getDate(), i === 13]), top, "постов") : dim("За две недели постов нет.")] };
 }
 function myLine(c) { // нет арта - кнопка сразу на страницу с фото
-  const sub = [c.f, (spotOf(c.id) || {}).name || "места нет"].join(", "); if (!(A.me.bare || []).includes(c.id) || A.wait.includes(c.id)) return charLine(c, sub, more());
+  const sub = [c.f, (spotOf(c.id) || {}).name || "места нет"].join(", "); if (!(A.me.bare || []).includes(c.id) || A.wait.includes(c.id)) return charLine(c, sub, more(), true);
   return el("div", { className: "line" }, ava(c), el("button", { className: "t bare", onclick: () => push(charView(c.id)) }, el("b", { textContent: c.name }), el("em", { textContent: sub })), bt("Добавить арт", () => editAnketa(c.id), "tag"));
 }
 const PAGE_V = (document.currentScript.src.match(/\?(\d+)/) || [])[1] || "?"; // тот же номер, что у скриптов в index.html
@@ -297,24 +293,23 @@ function bars(list, top, what) { // [[число, подпись, выделит
 }
 
 // ---------- соролы ----------
-const flt = { near: false, f: "", theme: "", volume: "" };
+let sorTab = "f"; // что открыто: найти сорола, мои заявки
 const NEAR = 500; // км
 function sorolView() {
-  const all = A.sorol, my = all.filter(r => r.my), spots = myChars().map(c => spotOf(c.id)).filter(Boolean), chip = (t, on, fn) => { const b = bt(t, fn, "chip" + (on ? " on" : "")); b.setAttribute("aria-pressed", on); return b; }, any = flt.near || flt.f || flt.theme || flt.volume;
-  const list = all.filter(r => !r.my && (!flt.f || r.f === flt.f) && (!flt.theme || r.themes.includes(flt.theme)) && (!flt.volume || r.volume === flt.volume) && (!flt.near || spotOf(r.char) && spots.some(s => dist(s.at, spotOf(r.char).at) < NEAR)));
-  const set = k => v => { flt[k] = v; redraw(); };
-  return { title: "Соролы", body: [
-    el("div", { className: "two" }, bt("Подать заявку", () => push(sorolForm({})), "on"), my.length ? bt(`Мои заявки: ${my.length}`, () => push(mySorols)) : null),
-    el("div", { className: "chips" }, chip("Все", !any, () => { Object.assign(flt, { near: false, f: "", theme: "", volume: "" }); redraw(); }), chip("Рядом", flt.near, () => { if (!spots.length) return say("Сначала поставь своего персонажа на карту: Я, твой персонаж, \"Поставить на карту\"", 7000); flt.near = !flt.near; redraw(); }), filterBt("sorol", flt.f || flt.theme || flt.volume)),
-    filterOn === "sorol" || flt.f || flt.theme || flt.volume ? el("div", { className: "chips" }, chipSelect("Фракция", "Фракция", [...new Set(all.map(r => r.f))].filter(Boolean).sort(), flt.f, set("f")), chipSelect("Тема", "Тема", [...new Set([...A.themes, ...all.flatMap(r => r.themes)])], flt.theme, set("theme")), chipSelect("Объём", "Объём", A.volumes.map(v => v[1]), flt.volume, set("volume"))) : null,
-    ...list.map(sorolCard), list.length ? null : el("div", { className: "card" }, el("p", { textContent: any ? "По этому фильтру заявок нет." : "Сейчас чужих заявок нет." }), dim(any ? "Нажми \"Все\", чтобы увидеть остальные." : "Подай свою, и найдут тебя.")),
-  ] };
+  const all = A.sorol.filter(r => !r.my), my = A.sorol.length - all.length, spots = myChars().map(c => spotOf(c.id)).filter(Boolean);
+  const hit = () => all.filter(r => inFlt(reqFlt, r, r.by) && (!reqFlt.theme.length || reqFlt.theme.some(t => r.themes.includes(t))) && (!reqFlt.volume.length || reqFlt.volume.includes(r.volume)) && (!reqFlt.near.length || spotOf(r.char) && spots.some(s => dist(s.at, spotOf(r.char).at) < NEAR)));
+  const list = hit(), any = fltSize(reqFlt), seg = segs([["f", "Найти сорола"], ["m", my ? `Мои заявки: ${my}` : "Мои заявки"]], sorTab, k => { sorTab = k; stack[0].y = 0; redraw(); });
+  return { title: "Соролы", body: [seg, ...sorTab === "m" ? mySearch() : [
+    bt(A.looks ? "Подобрать сорола" : "Подать заявку", () => findSorol(), "wide on"), A.looks ? dim("Ответь на пару вопросов, и бот покажет, кто подходит.") : null,
+    el("div", { className: "find" }, h3(`Все заявки: ${any ? `${list.length} из ${all.length}` : all.length}`), fltBt("sorol", reqFlt)), fltChips(reqFlt),
+    ...list.map(sorolCard), list.length ? null : el("div", { className: "card" }, el("p", { textContent: any ? "По этому фильтру заявок нет." : "Сейчас чужих заявок нет." }), dim(any ? "Убери лишнее в фильтре, чтобы увидеть остальные." : "Подай свою, и найдут тебя.")),
+    filterOn === "sorol" ? fltBox(reqFlt, () => hit().length, spots.length ? [`Место, до ${NEAR} км`, "near", [["1", "Рядом со мной"]]] : null, ["Жанры", "theme", counted(all.flatMap(r => r.themes))], ...charKinds(all), ["Сколько пишет", "volume", counted(all.map(r => r.volume))]) : null]] };
 }
-const mySorols = () => { const my = A.sorol.filter(r => r.my); return { title: "Мои заявки", body: my.length ? my.map(sorolCard) : [dim("Заявок сейчас нет.")] }; };
 function sorolCard(r) {
-  const c = r.char && charBy(r.char), at = c && spotOf(c.id), who = c || { name: r.name, f: r.f };
-  return el("div", { className: "card" }, el("div", { className: "line" }, ava(who), el("button", { className: "t bare", onclick: () => c && push(charView(c.id)) }, el("b", { textContent: r.name }), el("em", { textContent: [kindOf(r), r.f, at && at.name].filter(Boolean).join(", ") })), el("em", { textContent: when_(r.ts) })),
-    r.note ? el("p", { textContent: r.note }) : null, dim([...r.themes, r.volume, r.freq && r.freq + (/день/.test(r.freq) ? "" : " в неделю")].filter(Boolean).join(" · ")),
+  const look = r.my && (A.looks || {})[r.char], c = r.char && charBy(r.char), at = c && spotOf(c.id), who = c || { name: r.name, f: r.f };
+  return el("div", { className: "card" }, el("div", { className: "line" }, ava(who), el("button", { className: "t bare", onclick: () => c && push(charView(c.id)) }, el("b", { textContent: r.name }), el("em", { textContent: [kindOf(r), r.f, at && at.name].filter(Boolean).join(", ") }), !r.my && r.by ? el("em", { className: "nick", textContent: r.by }) : null), el("em", { textContent: when_(r.ts) })),
+    r.note ? el("p", { textContent: r.note }) : null, dim([...r.themes, r.volume, r.freq && r.freq + (/день/.test(r.freq) ? "" : " в неделю")].filter(Boolean).join(" · ")), ...look ? wantText(look.want) : [],
+    r.my && r.char && A.looks ? bt(look && look.n ? `Подходят: ${look.n} ${plural(look.n, "новый", "новых", "новых")}` : "Кто подходит", e => look ? openFits(r.char, look.want, e.currentTarget) : findSorol(r.char), "wide" + (look && look.n ? " on" : "")) : null,
     el("div", { className: "two" }, at ? bt("На карте", () => toMap(() => showSpot(c.id))) : null, r.my ? bt("Изменить", () => push(sorolForm({ rid: r.id }))) : null, r.my ? bt("Закрыть", () => push(sureView("Закрыть заявку?", `Заявка "${r.name}" уйдёт с доски.`, "Закрыть заявку", { do: "close", rid: r.id }))) : null,
       r.my ? null : r.did ? Object.assign(bt("Отклик отправлен", () => {}), { disabled: true }) : bt("Откликнуться", () => push(replyView(r.id)), "on")));
 }
@@ -333,18 +328,18 @@ function replyView(rid) {
     return { title: "Кем откликнуться?", body: [dim(`На заявку: ${r.name}, ${kindOf(r)}`), radio("who", [...list.map(c => [c.id, withAva(c)]), [0, plain("Новый персонаж", "сначала анкета, отклик уйдёт после проверки")]], who, v => { who = v; go_.textContent = v ? "Откликнуться" : "Заполнить анкету"; }), field("Пара слов автору, если хочешь", w)], foot: [bt("Отмена", back), go_] };
   };
 }
-function sorolForm({ rid, id }) {
+function sorolForm({ rid, id, themes }) {
   const r = rid && A.sorol.find(x => x.id === rid), free = myChars().filter(c => !seeks(c.id));
-  const d = r ? { volume: (A.volumes.find(v => v[1] === r.volume) || [""])[0], freq: r.freq, themes: [...r.themes], note: r.note } : { id: id || (free[0] || {}).id, volume: "", freq: "", themes: [], note: "" };
+  const d = r ? { volume: (A.volumes.find(v => v[1] === r.volume) || [""])[0], freq: r.freq, themes: [...r.themes], note: r.note } : { id: id || (free[0] || {}).id, volume: "", freq: "", themes: [...themes || []], note: "" };
   return () => {
     if (!r && !myChars().length) return { title: "Заявка на сорола", body: [el("p", { textContent: "Сначала нужен персонаж: заявка подаётся от него." }), bt("Создать персонажа", () => newAnketa(), "wide on")] };
     if (!r && !free.length) return { title: "Заявка на сорола", body: [el("p", { textContent: "У всех твоих персонажей заявка уже есть. Измени её или закрой в разделе \"Соролы\"." })] };
-    const n = textInput(d.note, () => {}, "textarea", 300); n.oninput = () => { d.note = n.value; }; n.placeholder = "Что хочешь сыграть";
+    const n = textInput(d.note, () => {}, "textarea", 300); n.oninput = () => { d.note = n.value; }; n.placeholder = "Например: вылазка за припасами";
     return { title: r ? "Заявка: " + r.name : "Заявка на сорола", body: [
       r ? null : [h3("Кто ищет"), radio("char", free.map(c => [c.id, withAva(c)]), d.id, v => { d.id = v; })],
       h3("Сколько пишешь"), radio("vol", A.volumes.map(([k, t]) => [k, plain(t)]), d.volume, v => { d.volume = v; }), h3("Как часто в неделю"), radio("freq", A.freqs.map(t => [t, plain(t)]), d.freq, v => { d.freq = v; }),
-      h3("Темы"), el("div", { className: "chips" }, ...[...new Set([...A.themes, ...d.themes])].map(t => { const b = bt(t, () => { const i = d.themes.indexOf(t); i < 0 ? d.themes.push(t) : d.themes.splice(i, 1); b.classList.toggle("on", i < 0); b.setAttribute("aria-pressed", i < 0); }, "chip" + (d.themes.includes(t) ? " on" : "")); b.setAttribute("aria-pressed", d.themes.includes(t)); return b; })),
-      field("Что хочешь сыграть, если есть идея", n)], foot: [bt("Отмена", back), bt(r ? "Сохранить" : "Подать заявку", async e => { if (await act({ do: "sorol", ...d, rid }, e.currentTarget)) { stack.pop(); redraw(); } }, "on")] };
+      h3("Темы"), picks([...new Set([...A.themes, ...d.themes])].map(t => [t, t]), d.themes),
+      field("Какую сцену хочешь, если есть идея", n)], foot: [bt("Отмена", back), bt(r ? "Сохранить" : "Подать заявку", async e => { if (await act({ do: "sorol", ...d, rid }, e.currentTarget)) { if (r) { stack.pop(); redraw(); } else { sorTab = "m"; openTab("sorol"); } } }, "on")] };
   };
 }
 
@@ -404,6 +399,7 @@ new MutationObserver(backButton).observe($("sheet"), { attributes: true, attribu
   const ok = await loadApp(); if (!A) { if (ok && seen) { document.body.classList.remove("app"); for (const i of ["nav", "page", "foot", "bWeather", "bHelp"]) $(i).hidden = true; tab = "map"; } return; }
   while (!D) await wait(100); drawNav(); if (tab !== "map") redraw();
   const toArt = +(location.hash.match(/[#&]c=(\d+)/) || [])[1]; if (mine() && A.mine.includes(toArt)) { openTab("me"); editAnketa(toArt); } // сюда ведёт кнопка из личного сообщения бота
+  const toLook = (location.hash.match(/[#&]s=(\d+)/) || [])[1]; if (toLook && mine()) { openTab("sorol"); findSorol(A.mine.includes(+toLook) ? +toLook : 0); }
   while (!map || !map.getSource || !map.getSource("terr") || !terrs.length) await wait(150); drawWho();
   if (canEdit && !dirty && !editing && readyWhat()) { hint(`На карте ещё нет ${readyWhat()}`); $("hint").append(bt("Добавить для всех", addReady)); }
   if (!mine() && !location.hash.includes("p=")) { let old_ = 1; try { old_ = sessionStorage.getItem("ew-hello"); sessionStorage.setItem("ew-hello", "1"); } catch { /* нет хранилища */ } if (!old_ && tab === "map") openTab("join"); }

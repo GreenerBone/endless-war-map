@@ -120,6 +120,15 @@ button.tag{border:0;min-height:44px;padding:3px 10px}
 .cast button{display:flex;align-items:center;gap:9px;width:100%;min-height:44px;padding:4px 8px;border:0;background:none;font-size:15px;text-align:left;color:var(--text);opacity:1}.cast button[aria-pressed=true]{background:#2b3a49}.cast i{flex:none;width:12px;height:12px;border-radius:4px}.cast b{margin-left:auto}.cast em{font-style:normal;color:var(--dim);font-size:13px;width:36px;text-align:right}
 .fbar{display:grid;grid-template-columns:118px 1fr;gap:10px;align-items:center;width:100%;min-height:44px;padding:0;border:0;border-radius:0;background:none;font-size:14px;line-height:1.15;text-align:left}.fbar span{min-width:0;overflow-wrap:anywhere}.fbar span+span{display:flex;align-items:center;gap:2px}.fbar i{height:13px;min-width:4px}.fbar i:last-of-type{border-radius:0 4px 4px 0}.fbar b{margin-left:7px}
 @media(max-width:350px){.cast{gap:8px}.cast svg{width:112px;height:112px}.cast button{gap:6px;padding:4px;font-size:14px}.cast em{width:auto}}
+em.nick{font-size:12px;opacity:.8}
+.find h3{flex:1;margin:0}.find h2{flex:1;margin:0}.link{background:none;border:0;color:var(--hot);padding:0 4px}
+.shade{position:fixed;z-index:6;inset:0 0 var(--nav);background:#0009;display:flex;align-items:flex-end}
+.drawer{width:100%;max-height:82%;overflow-y:auto;overscroll-behavior:contain;background:var(--bg);border-top:1px solid var(--line);border-radius:16px 16px 0 0;padding:14px max(16px,calc(50% - 300px)) 0}.drawer .stick{bottom:0}.drawer .wide{margin:4px 0}
+.askh{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px}.askh h3{margin:0}.askh+.chips{margin-top:2px}
+.must,.must.on{display:flex;background:none;border:0;padding:0;font-size:12.5px;align-items:center;color:var(--dim)}.must span{padding:6px 8px;background:#101820}.must span:first-child{border-radius:8px 0 0 8px}.must span:last-child{border-radius:0 8px 8px 0}
+.must.on span:first-child{background:var(--hot);color:#17212b;border-radius:8px}.must:not(.on) span:last-child{background:#3a3315;color:var(--hot);border-radius:8px}
+.soft .chip.on{background:#2c2718;color:var(--hot);border-color:var(--hot)}
+.yes{color:#8fd694;font-size:14px;margin:6px 0}.dunno{color:#f0a868;font-size:14px;margin:6px 0}
 .raw{white-space:pre-wrap;overflow-wrap:anywhere}
 .ver{margin:18px 0 0;text-align:center;font-size:11px;color:var(--dim);opacity:.7}
 .bars.week i{width:26px;margin:0 auto}
