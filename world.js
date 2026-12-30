@@ -25,7 +25,7 @@ function worldView() {
   const seg = segs([["f", "Фракции"], ["r", "Отношения"], ["l", "Лор"], ["e", "Ивенты"]], worldSeg, k => { worldSeg = k; stack[0].y = 0; redraw(); });
   return { title: "Мир", body: [seg, ...{ f: facList, r: relPage, l: lorePage, e: eventPage }[worldSeg]()] };
 }
-const facList = () => [...[...Object.keys(D.factions), MUT].map(k => { const n = folk(k).length; return line(el("span", { className: "ava", style: `background:${fColor(k)}` }), fName(k), [(ABOUT[k] || [""])[0], n ? `${n} ${plural(n, "персонаж", "персонажа", "персонажей")}` : ""].filter(Boolean).join(" · "), more(), () => push(facView(k))); }), bt(`Все персонажи: ${A.chars.length}`, () => push(charsView), "wide")];
+const facList = () => [...[...Object.keys(D.factions), MUT].map(k => { const n = folk(k).length; return line(el("span", { className: "ava", style: `background:${fColor(k)}` }), fName(k), [(ABOUT[k] || [""])[0], n ? `${n} ${plural(n, "персонаж", "персонажа", "персонажей")}` : ""].filter(Boolean).join(" · "), more(), () => push(facView(k))); }), A.people ? null : bt(`Все персонажи: ${A.chars.length}`, () => push(charsView), "wide")];
 const facView = k => () => {
   const [where, text] = ABOUT[k] || ["", ""], notes = [...new Set(D.items.filter(i => i.f === k && i.t === "terr" && i.note).map(i => i.note))], who = folk(k), rel = RING.filter(x => x !== k && D.factions[x] && relOf(k, x));
   return { title: fName(k), body: [el("div", { className: "card edge", style: `--c:${fColor(k)}` }, where ? dim(where) : null, el("p", { textContent: text || notes.join("\n") || "О ней пока ничего не написано." })),
