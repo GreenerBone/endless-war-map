@@ -198,7 +198,7 @@ function meView() {
     A.test ? note("Вкладки пока видишь только ты. Открыть всем: команда /map в личке с ботом.") : null,
     stats([m.quota ? `${m.week}/${m.quota}` : m.week, "постов за неделю"], [m.debts.length, m.debts.length === 1 ? "ждёт ответа" : "ждут ответа", m.debts.length], [m.ach, plural(m.ach, "ачивка", "ачивки", "ачивок")]),
     m.rest ? note("Рест: " + m.rest) : null,
-    h3("Посты за 14 дней"), m.days.some(Boolean) ? bars(m.days.map((n, i) => [n, "", i === 13]), top, "постов") : dim("За две недели постов нет."),
+    h3("Посты за 14 дней"), m.days.some(Boolean) ? bars(m.days.map((n, i) => [n, new Date(Date.now() - (13 - i) * 864e5).getDate(), i === 13]), top, "постов") : dim("За две недели постов нет."),
     h3("Ждут твоего ответа"), ...m.debts.length ? m.debts.map(d => line(ava(A.chars.find(c => c.name === d.who) || { name: d.who, f: "" }), d.who, `ждёт: ${d.to}, ${d.ago}${d.more > 0 ? `, и ещё ${d.more}` : ""}`, tagged("открыть"), () => outside(d.url))) : [dim("Долгов нет.")],
     h3("Мои персонажи"), ...list.map(c => charLine(c, [c.f, (spotOf(c.id) || {}).name || "места нет"].join(", "), more())), ...list.length ? [] : [dim("Персонажей пока нет. Создай первого: это анкета из пяти коротких страниц.")],
     ...A.news.map(n => line(ava({ name: n || "?", f: "" }), n, "анкета на проверке")),
