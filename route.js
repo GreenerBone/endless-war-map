@@ -90,8 +90,10 @@ const square = c => el("span", { className: "sw", style: `background:${c}` });
 const middle = it => shapeOf(it) === "point" ? it.g : shapeOf(it) === "area" ? centre(it.g) : it.g[it.g.length >> 1];
 async function place(at, it, town) { // it - объект админов, town - город из поиска
   const run = ++asked, far = !it && !town && map.getZoom() < 6; hereAt(at); $("body").inert = true; // пока считаем, кнопки прошлого места не нажимаются
-  const [deep, was, grows] = await Promise.all([depthAt(at).catch(() => null), oldPlace(at, far).catch(() => ({})), natureAt(at).catch(() => "")]), near = town || was.near;
-  if (run !== asked) return;
+  const slow = setTimeout(() => run === asked && sheet(el("h2", { textContent: "Смотрю, что здесь..." }), el("p", { className: "dim", textContent: "Загружаю карту этого места." })), 300);
+  const wait_ = (p, no) => Promise.race([p.catch(() => no), new Promise(r => setTimeout(r, 7000, no))]); // плохая связь: покажем, что успели узнать
+  const [deep, was, grows] = await Promise.all([wait_(depthAt(at), null), wait_(oldPlace(at, far), {}), wait_(natureAt(at), "")]), near = town || was.near;
+  clearTimeout(slow); if (run !== asked) return;
   const own = !it && !far && near && (town || near.km < 5) ? near : null; if (own) hereAt(at = own.at);
   const fk = it && it.f || (terrs.findLast(t => inside(t.geometry.coordinates, at)) || { properties: {} }).properties.f, f = D.factions[fk], areas = areasAt(at).filter(a => a !== it), has = t => areas.some(a => a.t === t) || it && it.t === t;
   const next = D.items.filter(i => i !== it && shapeOf(i) === "point" && !wet.has(i.id)).map(i => ({ i, km: dist(at, i.g) })).sort((p, q) => p.km - q.km)[0];
