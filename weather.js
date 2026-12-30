@@ -15,9 +15,14 @@ function weatherAt([lon, lat]) { // рядом с городом - числа г
 }
 const shade = (scale, v) => { let i = scale.findIndex(([n]) => v < n); if (i < 0) i = scale.length; const p = scale[Math.max(0, i - 1)], q = scale[Math.min(scale.length - 1, i)], k = p === q ? 0 : (v - p[0]) / (q[0] - p[0]), hex = c => [1, 3, 5].map(n => parseInt(c.slice(n, n + 2), 16)), a = hex(p[1]), b = hex(q[1]); return a.map((x, n) => Math.round(mix(x, b[n], k))); };
 const wet_ = (g, m) => g.rain[m] + g.snow[m];
+const gridsAt = (x, y) => CL.grids.some(q => x >= q.lon0 && y >= q.lat0 && x <= q.lon0 + q.dlon * (q.nx - 1) && y <= q.lat0 + q.dlat * (q.ny - 1));
+const soft = (g, lon, lat) => { // у края данных погода тает, а не обрывается: чем ближе пустое место, тем прозрачнее
+  if (Math.min(lon - g.lon0, g.lon0 + g.dlon * (g.nx - 1) - lon, lat - g.lat0, g.lat0 + g.dlat * (g.ny - 1) - lat) > 6) return 1;
+  for (let r = 0; r <= 6; r += .5) for (let a = 0; a < 6.28; a += .524) if (!gridsAt(lon + r * Math.cos(a), lat + r * Math.sin(a))) return r / 6; return 1;
+};
 async function wxPicture(g, m, kind, ok) {
   const W = g.nx * 4, top = unit([0, g.lat0 + g.dlat * (g.ny - 1)])[1], low_ = unit([0, g.lat0])[1], R = g.lon0 + g.dlon * (g.nx - 1), H = Math.max(2, Math.round(W * (low_ - top) / ((R - g.lon0) / 360))), c = el("canvas", { width: W, height: H }), x = c.getContext("2d"), img = x.createImageData(W, H), pal = Array.from({ length: 256 }, (_, i) => shade(kind === "t" ? HEAT : RAIN, i - 80)); // палитра заранее: в каждой точке её не считаем
-  for (let j = 0; j < H; j++) { if (!(j & 15)) { await pause(); if (!ok()) return null; } const lat = Math.max(g.lat0, Math.min(g.lat0 + g.dlat * (g.ny - 1), latAt(top + (low_ - top) * j / (H - 1)))); for (let i = 0; i < W; i++) { const lon = g.lon0 + (R - g.lon0) * i / (W - 1) * .99999, v = kind === "t" ? gridAt(g, g.t[m], lon, lat) : gridAt(g, g.rain[m], lon, lat) + gridAt(g, g.snow[m], lon, lat), o = (j * W + i) * 4; [img.data[o], img.data[o + 1], img.data[o + 2]] = pal[Math.max(0, Math.min(255, Math.round(v) + 80))]; img.data[o + 3] = 255; } }
+  for (let j = 0; j < H; j++) { if (!(j & 15)) { await pause(); if (!ok()) return null; } const lat = Math.max(g.lat0, Math.min(g.lat0 + g.dlat * (g.ny - 1), latAt(top + (low_ - top) * j / (H - 1)))); for (let i = 0; i < W; i++) { const lon = g.lon0 + (R - g.lon0) * i / (W - 1) * .99999, v = kind === "t" ? gridAt(g, g.t[m], lon, lat) : gridAt(g, g.rain[m], lon, lat) + gridAt(g, g.snow[m], lon, lat), o = (j * W + i) * 4; [img.data[o], img.data[o + 1], img.data[o + 2]] = pal[Math.max(0, Math.min(255, Math.round(v) + 80))]; img.data[o + 3] = 255 * soft(g, lon, lat); } }
   x.putImageData(img, 0, 0); return { url: c.toDataURL(), coordinates: [[g.lon0, g.lat0 + g.dlat * (g.ny - 1)], [R, g.lat0 + g.dlat * (g.ny - 1)], [R, g.lat0], [g.lon0, g.lat0]] };
 }
 async function drawWeather() {
@@ -40,7 +45,7 @@ async function weatherSheet() {
 function weatherPanel() {
   const names_ = el("div", { className: "months" }, ...MON.map((t, i) => el("button", { textContent: t, onclick: () => setM(i) }))), r = el("input", { type: "range", min: 0, max: 11, step: 1, value: wx.m }); r.value = wx.m; r.setAttribute("aria-label", "Месяц");
   const lit_ = () => { r.setAttribute("aria-valuetext", IN[wx.m]); head.textContent = "Погода в " + IN[wx.m]; [...names_.children].forEach((b, i) => b.classList.toggle("on", i === wx.m)); }, head = el("h2"), setM = i => { wx.m = +i; r.value = i; lit_(); drawWeather(); }, scale = wx.kind === "t" ? HEAT : RAIN; r.oninput = () => setM(r.value);
-  sheet(head, segs([["t", "Тепло"], ["rain", "Дождь и снег"]], wx.kind, k => { wx.kind = k; weatherPanel(); drawWeather(); }), r, names_, el("div", { className: "scale", style: `background:linear-gradient(90deg,${scale.map(s => s[1]).join()})` }), el("div", { className: "ends" }, el("span", { textContent: wx.kind === "t" ? "-35" : "редко, 5 дней из 100" }), el("span", { textContent: wx.kind === "t" ? "+32" : "часто, 65 из 100" })), dim("Нажми на любое место, чтобы узнать погоду там.")); lit_();
+  sheet(head, segs([["t", "Тепло"], ["rain", "Дождь и снег"]], wx.kind, k => { wx.kind = k; weatherPanel(); drawWeather(); }), r, names_, el("div", { className: "scale", style: `background:linear-gradient(90deg,${scale.map(s => s[1]).join()})` }), el("div", { className: "ends" }, el("span", { textContent: wx.kind === "t" ? "-35" : "редко, 5 дней из 100" }), el("span", { textContent: wx.kind === "t" ? "+32" : "часто, 65 из 100" })), dim("Нажми на любое место, чтобы узнать погоду там. Посчитано для Европы, Азии и США.")); lit_();
 }
 const often = n => n < 3 ? "почти не бывает" : `идёт в ${n} ${plural(n, "дне", "днях", "днях")} из 100`;
 function meaning(w, m) { // только то, что следует из чисел

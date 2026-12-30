@@ -80,6 +80,7 @@ async function toBot(what, b) { // бот сам шлёт экран в личк
     for (let n = 0; n < 2 && (!n || code === 400); n++) { if (n) await wait(1200); [code, j] = await ask("", JSON.stringify({ do: "show", what })); }
   } catch { return say("Бот не отвечает. Проверь интернет и попробуй ещё раз", 7000); } finally { b.disabled = false; }
   if (code !== 200 && code !== 400) return say(j.error || "Не получилось. Попробуй ещё раз", 7000);
+  if (code === 200) { say("Это открывается в личке с ботом. Перехожу туда..."); await wait(1500); }
   outside(`https://t.me/${A.bot}${code === 200 ? "" : `?start=${{ card: "profile", look: "profile" }[what] || what}`}`); if (code === 200 && tg && tg.initData) tg.close();
 }
 
@@ -116,12 +117,12 @@ function chipSelect(name, all, options, now, set) {
 const when_ = ts => { const d = Math.floor((Date.now() / 1000 - ts) / 86400); return d < 1 ? "сегодня" : d < 2 ? "вчера" : `${d} ${plural(d, "день", "дня", "дней")}`; };
 
 // ---------- персонажи ----------
-let charQ = "", charF = "";
+let charQ = "", charF = "", charR = "";
 function charsView() {
-  const list = el("div"), q = textInput(charQ, () => {}), fs = [...new Set(A.chars.map(c => c.f))].sort((a, b) => a.localeCompare(b));
-  const fill = () => { charQ = q.value; const t = low(charQ.trim()), hit = A.chars.filter(c => (!charF || c.f === charF) && low(`${c.name} ${c.race} ${c.animal}`).includes(t)).sort((a, b) => a.name.localeCompare(b.name)); list.replaceChildren(...hit.map(c => charLine(c)), ...hit.length ? [] : [dim("Никого не нашлось")]); };
+  const list = el("div"), q = textInput(charQ, () => {}), fs = [...new Set(A.chars.map(c => c.f))].sort((a, b) => a.localeCompare(b)), rs = [...new Set(A.chars.map(c => low(c.race)).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const fill = () => { charQ = q.value; const t = low(charQ.trim()), hit = A.chars.filter(c => (!charF || c.f === charF) && (!charR || low(c.race) === charR) && low(`${c.name} ${c.race} ${c.animal}`).includes(t)).sort((a, b) => a.name.localeCompare(b.name)); list.replaceChildren(...hit.map(c => charLine(c)), ...hit.length ? [] : [dim("Никого не нашлось")]); };
   q.placeholder = "Имя, раса или вид"; q.type = "search"; q.oninput = fill; fill();
-  return { title: `Персонажи: ${A.chars.length}`, body: [q, el("div", { className: "chips" }, chipSelect("Фракция", "Все фракции", fs, charF, v => { charF = v; redraw(); })), list] };
+  return { title: `Персонажи: ${A.chars.length}`, body: [q, el("div", { className: "chips" }, chipSelect("Фракция", "Все фракции", fs, charF, v => { charF = v; redraw(); }), chipSelect("Раса", "Все расы", rs, charR, v => { charR = v; redraw(); })), list] };
 }
 const pages = new Map(); // страницы персонажей, которые уже открывали
 async function loadChar(id, again) {
@@ -309,5 +310,6 @@ new MutationObserver(backButton).observe($("sheet"), { attributes: true, attribu
   const ok = await loadApp(); if (!A) { if (ok && seen) { document.body.classList.remove("app"); for (const i of ["nav", "page", "foot", "bWeather"]) $(i).hidden = true; tab = "map"; } return; }
   while (!D) await wait(100); drawNav(); if (tab !== "map") redraw();
   while (!map || !map.getSource || !map.getSource("terr") || !terrs.length) await wait(150); drawWho();
+  if (canEdit && !dirty && !editing && readyWhat()) { hint(`На карте ещё нет ${readyWhat()}`); $("hint").append(bt("Добавить для всех", addReady)); }
   if (!mine() && !location.hash.includes("p=")) { let old_ = 1; try { old_ = sessionStorage.getItem("ew-hello"); sessionStorage.setItem("ew-hello", "1"); } catch { /* нет хранилища */ } if (!old_ && tab === "map") openTab("join"); }
 })();

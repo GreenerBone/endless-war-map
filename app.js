@@ -457,15 +457,14 @@ function layerBox(k, then) {
 }
 function layersSheet() {
   const used = Object.keys(ICONS).filter(k => D.items.some(i => i.t === k && !wet.has(i.id)));
-  sheet(el("h2", { textContent: "Обозначения" }), layerBox("nature", layersSheet),
-    ...LAYERS.nature[2] ? [...Object.values(NATURE).map(([c, t]) => key(c, t)), el("p", { className: "dim", textContent: "Снимок довоенный: где стоят здания, видно, а живёт ли там кто-то, нет" })] : [],
+  sheet(el("h2", { textContent: "Карта" }), el("h3", { textContent: "Что показывать" }), ...Object.keys(LAYERS).filter(k => k !== "nature" && !PLANTS[k]).map(k => layerBox(k)), layerBox("nature", layersSheet),
+    ...D.items.some(plantOf) ? [el("h3", { textContent: "Чем живут фракции" }), ...Object.keys(PLANTS).map(k => layerBox(k))] : [], bt("✈️ Где опасно летать", skyView),
     el("h3", { textContent: "Фракции" }), el("p", { className: "dim", textContent: "Нажми на фракцию, чтобы увидеть её земли" }), ...factionRows(),
-    ...D.items.some(plantOf) ? [el("h3", { textContent: "Чем живут фракции" }), ...Object.keys(PLANTS).map(k => layerBox(k)), el("p", { className: "dim", textContent: "Число в тёмном кружке - сколько мест рядом, в светлом - сколько персонажей. Кольцо вокруг значка - состояние:" }), ...Object.entries(STATES).map(([t, c]) => key(c, t))] : [],
-    el("h3", { textContent: "Зоны" }), key("#111519", "Анархия, руины"), ...LEVELS.slice(1).map(([t, what, c]) => key(c, `Радиация ${t}: ${what}`)), key("#c4ff38", "Радиация, сила неизвестна"), key(SKY[3][2], "Закрытое небо: собьют"), bt("✈️ Где опасно летать", skyView), key("#ff783c", "Минное поле"),
+    ...D.items.some(plantOf) ? [el("h3", { textContent: "Станции, поля и заводы" }), el("p", { className: "dim", textContent: "Число в тёмном кружке - сколько мест рядом, в светлом - сколько персонажей. Кольцо вокруг значка - состояние:" }), ...Object.entries(STATES).map(([t, c]) => key(c, t))] : [],
+    ...LAYERS.nature[2] ? [el("h3", { textContent: "Природа и города" }), ...Object.values(NATURE).map(([c, t]) => key(c, t)), el("p", { className: "dim", textContent: "Снимок довоенный: где стоят здания, видно, а живёт ли там кто-то, нет" })] : [],
+    el("h3", { textContent: "Зоны" }), key("#111519", "Анархия, руины"), ...LEVELS.slice(1).map(([t, what, c]) => key(c, `Радиация ${t}: ${what}`)), key("#c4ff38", "Радиация, сила неизвестна"), key(SKY[3][2], "Закрытое небо: собьют"), key("#ff783c", "Минное поле"),
     key("#3a7a92", "Затопленная суша"), key("#1b425c", "Старые моря и озёра"),
-    el("h3", { textContent: "Значки" }), ...used.map(k => el("div", { className: "key" }, picture(k), KINDS[k][1])),
-    el("h3", { textContent: "Что показывать" }),
-    ...Object.keys(LAYERS).filter(k => k !== "nature" && !PLANTS[k]).map(k => layerBox(k)));
+    el("h3", { textContent: "Значки" }), ...used.map(k => el("div", { className: "key" }, picture(k), KINDS[k][1])));
 }
 
 // ---------- поиск ----------
@@ -502,18 +501,17 @@ function editSheet() {
   const head = t => el("h3", { textContent: t });
   sheet(el("h2", { textContent: "Редактор" }), el("p", { className: "dim", textContent: LOCAL ? "Режим разработки, сохранения нет." : "Правки увидят все, когда нажмёшь дискету." }),
     row(bt("Кисть и ластик", brushSheet, "on")), head("Поставить точку"), group("point"), head("Провести линию"), group("line"), head("Обвести зону"), group("area"),
-    head("Мир"), row(bt("Вода", waterSheet), bt("Страны фракций", countrySheet), bt("Фракции", factionSheet), bt("Отношения", () => relSheet()), !D.factions.veil || D.items.some(i => i.t === "terr" && i.f === "veil") ? null : bt("Земля Les Veilleurs: добавить", addVeil), !A || D.items.some(i => i.t !== "factory" && plantOf(i)) ? null : bt("Точки интереса: добавить", placesSheet)),
+    head("Мир"), row(bt("Вода", waterSheet), bt("Страны фракций", countrySheet), bt("Фракции", factionSheet), bt("Отношения", () => relSheet()), readyWhat() ? bt("Добавить: " + readyWhat(), addReady, "on") : null),
     head("Вернуть"), row(bt("Как было до правок", backSheet, "bad"), bt("История изменений", historySheet)), head("Файл"), row(bt("Скачать карту", saveFile)), head("Всё сделал"), row(bt("Закончить правку", () => $("bEdit").click())));
 }
-function addVeil() { // граница с утверждённой картинки "Франция посильнее"
-  remember(); D.items.push({ id: uid(), t: "terr", name: "", f: "veil", note: "Париж, Сатори, Шартр, Орлеан и три АЭС: Ножан, Дампьер и Сен-Лоран.", g: [[[[2.33, 49.54], [3.22, 49.33], [3.74, 48.8], [3.74, 48.3], [3.11, 47.76], [2.51, 47.64], [1.48, 47.7], [1.01, 48.21], [1.06, 48.89], [1.42, 49.35], [2.33, 49.54]]]] });
-  changed(); close(); map.jumpTo({ center: [2.35, 48.6], zoom: 5.5 }); hint("Добавил. Нажми дискету, чтобы увидели все");
-}
-function placesSheet() { // 95 мест одной правкой: увидят после дискеты, стрелка отменяет
-  sheet(el("h2", { textContent: "Точки интереса" }), el("p", { textContent: "Добавятся 95 мест: электростанции, нефть и газ, рудники, заводы, поля. Хозяева расставлены по новым границам. Если границы на карте ещё старые, сначала поправь их." }), row(bt("Назад", editSheet), bt("Добавить", async () => {
-    let l; try { l = await (await fetch("places.json")).json(); } catch { return hint("Список не загрузился. Проверь интернет"); }
-    remember(); D.items.push(...l.map(x => ({ id: uid(), t: x.t, name: x.name, f: D.factions[x.f] ? x.f : "", note: x.why, g: [x.lon, x.lat], state: x.state }))); changed(); findWet(); editSheet(); hint("Добавил. Нажми дискету, чтобы увидели все");
-  }, "on")));
+const noVeil = () => D.factions.veil && !D.items.some(i => i.t === "terr" && i.f === "veil"), noPlaces = () => A && !D.items.some(i => i.t !== "factory" && plantOf(i));
+const readyWhat = () => [noVeil() && "земли Les Veilleurs", noPlaces() && "95 станций, полей и заводов"].filter(Boolean).join(" и ");
+async function addReady(e) { // утверждённое на картинках 5, 20 и 21: земля и точки интереса одной правкой, сразу для всех
+  const b = e.currentTarget, had = dirty; if (b.disabled) return; b.disabled = true; let l = [];
+  if (noPlaces()) try { const r = await fetch("places.json"); if (!r.ok) throw 0; l = await r.json(); } catch { b.disabled = false; return hint("Список не загрузился. Проверь интернет и попробуй ещё раз"); }
+  remember(); if (noVeil()) D.items.push({ id: uid(), t: "terr", name: "", f: "veil", note: "Париж, Сатори, Шартр, Орлеан и три АЭС: Ножан, Дампьер и Сен-Лоран.", g: [[[[2.33, 49.54], [3.22, 49.33], [3.74, 48.8], [3.74, 48.3], [3.11, 47.76], [2.51, 47.64], [1.48, 47.7], [1.01, 48.21], [1.06, 48.89], [1.42, 49.35], [2.33, 49.54]]]] });
+  D.items.push(...l.map(x => ({ id: uid(), t: x.t, name: x.name, f: D.factions[x.f] ? x.f : "", note: x.why, g: [x.lon, x.lat], state: x.state }))); changed(); findWet(); if (editing) editSheet();
+  had ? hint("Добавил. Нажми дискету, чтобы увидели все") : await saveMap(); // были свои правки - без спроса их не отправляем
 }
 function newItem(t) {
   close(); tool = { mode: "new", t, shape: KINDS[t][0], g: [] };
